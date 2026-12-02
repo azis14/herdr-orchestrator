@@ -91,6 +91,12 @@ describe("spawnJobAgent", () => {
     expect(call(run, "agent start")!.slice(-3)).toEqual(["--", "--approval-mode", "yolo"]);
   });
 
+  test("agy job agent gets --mode auto", async () => {
+    const { deps, run, job } = setup();
+    await spawnJobAgent(deps, job.id, "shop-api", "agy", { repoWorktree: false, trust: false });
+    expect(call(run, "agent start")!.slice(-3)).toEqual(["--", "--mode", "auto"]);
+  });
+
   test("I5: cursor in repo-worktree mode (user's main checkout) does not get --trust", async () => {
     const { deps, run, job } = setup({ "workspace list": () => ok({ workspaces: [ws("w5", "shop-api", 2)] }) });
     await spawnJobAgent(deps, job.id, "shop-api", "cursor", { repoWorktree: true, trust: false });
@@ -282,6 +288,15 @@ describe("resuming a cleaned-up agent", () => {
     expect(saved).not.toHaveProperty("lastCwd");
     expect(saved).not.toHaveProperty("sessionId");
     expect(saved).not.toHaveProperty("resumedSession");
+    fs.rmSync(wt, { recursive: true });
+  });
+
+  test("resumes a stopped agy agent with --conversation", async () => {
+    const t = setup(placed);
+    const wt = tmp();
+    stopped(t, { worktreePath: wt, branch: "feature/x", lastCwd: wt, sessionId: "c-1" }, "agy");
+    await spawnJobAgent(t.deps, t.job.id, "shop-api", undefined, o);
+    expect(call(t.run, "agent start")!.slice(-5)).toEqual(["--", "--mode", "auto", "--conversation", "c-1"]);
     fs.rmSync(wt, { recursive: true });
   });
 

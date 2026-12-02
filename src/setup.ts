@@ -59,7 +59,7 @@ export function formatDetection(d: Detection): string {
   for (const p of d.optional) lines.push(`  ${p.name}: ${p.found ? p.path : "not found"}`);
   lines.push("Agents:");
   for (const a of d.agents) {
-    const state = [a.found ? "installed" : `not found (install: ${a.install})`];
+    const state = [a.found ? "installed" : a.install ? `not found (install: ${a.install})` : "not found"];
     if (a.registered) state.push(a.isDefault ? "registered, default" : "registered");
     lines.push(`  ${a.name} (${a.bin}): ${state.join(", ")}`);
   }

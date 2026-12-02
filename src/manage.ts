@@ -40,6 +40,17 @@ export const AGENT_PRESETS: AgentPreset[] = [
     bin: "omp",
     install: "",
   },
+  {
+    def: {
+      name: "agy",
+      kind: "agy",
+      openArgs: [],
+      jobArgs: ["--mode", "auto"],
+      resumeArgs: ["--conversation", "{session}"],
+    },
+    bin: "agy",
+    install: "",
+  },
 ];
 
 interface AgentsFile {
