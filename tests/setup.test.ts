@@ -19,12 +19,20 @@ describe("detect", () => {
       ["claude", "claude", true, false],
       ["cursor", "cursor-agent", false, false],
       ["omp", "omp", false, false],
+      ["agy", "agy", false, false],
     ]);
     expect(d.agents[1].install).toBe(AGENT_PRESETS[1].install);
     expect(d.registry).toEqual({ exists: false, defaultAgent: null, projects: [] });
     const text = formatDetection(d);
     expect(text).toContain("herdr: not found");
     expect(text).toContain(AGENT_PRESETS[1].install);
+  });
+
+  test("an agent with no install hint prints just not found", () => {
+    const text = formatDetection(detect(emptyDir(), () => null, {}));
+    expect(text).toContain("omp (omp): not found\n");
+    expect(text).toContain("agy (agy): not found\n");
+    expect(text).not.toContain("install: )");
   });
 
   test("reports gh and glab as optional tools", () => {
@@ -53,6 +61,7 @@ describe("detect", () => {
     expect(d.agents.map((a) => [a.registered, a.isDefault])).toEqual([
       [true, false],
       [true, true],
+      [true, false],
       [true, false],
     ]);
     expect(d.registry).toEqual({ exists: true, defaultAgent: "cursor", projects: ["shop-api"] });

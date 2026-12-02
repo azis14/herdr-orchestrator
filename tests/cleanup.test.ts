@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { closeAgents, findDormant, formatAge } from "../src/cleanup";
 import { OrchError } from "../src/errors";
 import { HerdrError } from "../src/herdr";
 import { loadJob, newJob, setStage, upsertAgent } from "../src/jobs";
-import { ok, testDeps, ws } from "./fakes";
+import { makeAgyStore, ok, testDeps, ws } from "./fakes";
 
 const NOW = new Date("2026-10-23T12:00:00Z");
 const HOUR = 3_600_000;
@@ -651,5 +653,77 @@ describe("closeAgents", () => {
       expect(byName["api-x"]).toMatchObject({ status: "stopped", sessionId: "s1", lastCwd: "/new" });
       expect(byName.older).toMatchObject({ status: "stopped", sessionId: "old", lastCwd: "/old" });
     });
+  });
+});
+
+describe("agy session fallback", () => {
+  const wt = () => fs.mkdtempSync(path.join(os.tmpdir(), "orch-agy-wt-"));
+  const conv = (id: string, folder: string, modified: string) => ({ id, title: id, modified, uris: [pathToFileURL(folder).href] });
+  const agyAgent = (cwd: string, o: Record<string, unknown> = {}) =>
+    agent({ name: "api-x", agent: "agy", cwd, state_change_seq: 4, ...o });
+
+  test("an agy agent in a worktree gets its newest conversation as session, recorded at close", async () => {
+    const dir = wt();
+    const { deps } = setup({ agents: [agyAgent(dir)], procs: { "w3:p1": [{ pid: 1, name: "agy" }] } });
+    makeAgyStore(deps.agyStore, [conv("c-old", dir, "2026-10-23 08:00:00+00:00"), conv("c-new", dir, "2026-10-23 09:00:00+00:00")]);
+    const job = newJob(deps.root, deps.reg, { slug: "x", title: "T", request: "R", projects: ["shop-api"], now: NOW });
+    upsertAgent(deps.root, job.id, {
+      project: "shop-api", agent: "agy", agentName: "api-x", workspaceId: "w3", tabId: "w3:t1",
+      paneId: "w3:p1", mode: "herdr-worktree", status: "started",
+    });
+    const r = await findDormant(deps, opts);
+    expect(r.candidates[0]).toMatchObject({ agentName: "api-x", kind: "agy", sessionId: "c-new" });
+    const closed = await closeAgents(deps, [r.candidates[0].pick]);
+    expect(closed.refused).toEqual([]);
+    expect(loadJob(deps.root, job.id).agents[0]).toMatchObject({ status: "stopped", sessionId: "c-new", lastCwd: dir });
+    const log = fs.readFileSync(path.join(deps.root, "jobs", job.id, "log.md"), "utf8");
+    expect(log).toContain(`cleanup closed api-x (session c-new, folder ${dir})`);
+  });
+
+  test("base folder gets no fallback", async () => {
+    const { deps } = setup({ agents: [] });
+    const base = deps.reg.projects[0].path;
+    deps.herdr = setup({ agents: [agyAgent(base + "/")] }).deps.herdr;
+    makeAgyStore(deps.agyStore, [conv("mine", base, "2026-10-23 09:00:00+00:00")]);
+    const r = await findDormant(deps, opts);
+    expect(r.candidates).toHaveLength(1);
+    expect(r.candidates[0].sessionId).toBeUndefined();
+  });
+
+  test("Herdr's session wins", async () => {
+    const dir = wt();
+    const { deps } = setup({ agents: [agyAgent(dir, { agent_session: session("h-1") })] });
+    makeAgyStore(deps.agyStore, [conv("c-1", dir, "2026-10-23 09:00:00+00:00")]);
+    expect((await findDormant(deps, opts)).candidates[0].sessionId).toBe("h-1");
+  });
+
+  test("non-agy agents get no fallback", async () => {
+    const dir = wt();
+    const { deps } = setup({ agents: [agyAgent(dir, { agent: "cursor" })] });
+    makeAgyStore(deps.agyStore, [conv("c-1", dir, "2026-10-23 09:00:00+00:00")]);
+    expect((await findDormant(deps, opts)).candidates[0].sessionId).toBeUndefined();
+  });
+
+  test("a guess that changed since listing refuses the stale pick", async () => {
+    const dir = wt();
+    const { deps, run } = setup({ agents: [agyAgent(dir)] });
+    makeAgyStore(deps.agyStore, [conv("c-1", dir, "2026-10-23 09:00:00+00:00")]);
+    const listed = (await findDormant(deps, opts)).candidates[0];
+    expect(listed.sessionId).toBe("c-1");
+    makeAgyStore(deps.agyStore, [conv("c-2", dir, "2026-10-23 10:00:00+00:00")]);
+    const r = await closeAgents(deps, [listed.pick]);
+    expect(r.refused).toEqual([{ pick: listed.pick, reason: "changed since listing" }]);
+    expect(run.calls.some((c) => c[1] === "close")).toBe(false);
+  });
+
+  test("a symlinked project path still counts as the base folder", async () => {
+    const { deps } = setup({ agents: [] });
+    const real = fs.realpathSync(wt());
+    const link = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "orch-agy-link-")), "shop");
+    fs.symlinkSync(real, link);
+    deps.reg.projects[0].path = link;
+    deps.herdr = setup({ agents: [agyAgent(real)] }).deps.herdr;
+    makeAgyStore(deps.agyStore, [conv("mine", real, "2026-10-23 09:00:00+00:00")]);
+    expect((await findDormant(deps, opts)).candidates[0].sessionId).toBeUndefined();
   });
 });

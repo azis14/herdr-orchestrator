@@ -2,12 +2,13 @@ import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import type { Deps } from "../orch";
 import { blockedBy, findStale, formatStale, removeWorktrees, resolveRepo, type WtListing } from "../src/cleanwt";
 import { OrchError } from "../src/errors";
 import { gitRunner, type GitRunner } from "../src/git";
 import type { JobAgent } from "../src/jobs";
-import { gitFixture as fixture, ok, sh, testDeps, testRegistry, type FakeHandler } from "./fakes";
+import { gitFixture as fixture, makeAgyStore, ok, sh, testDeps, testRegistry, type FakeHandler } from "./fakes";
 
 const DAY = 86_400_000;
 const WEEK = 7 * DAY;
@@ -148,6 +149,17 @@ describe("findStale", () => {
     expect(l.totalBytes).toBe(1_000_000);
     expect(l.skipped).toEqual([]);
     expect(l.jobWarnings).toEqual([]);
+  });
+
+  test("an agy conversation in the worktree counts as recent", async () => {
+    const { repo, add } = fixture();
+    const wt = add("a");
+    const { d } = depsFor(repo);
+    const at = d.now().toISOString().replace("T", " ").replace("Z", "+00:00");
+    makeAgyStore(d.agyStore, [{ id: "c-1", title: "Work", modified: at, uris: [pathToFileURL(wt).href] }]);
+    const l = await findStale(d, repoOf(repo), { idleMs: WEEK });
+    expect(l.candidates).toEqual([]);
+    expect(l.recent).toBe(1);
   });
 
   test("a worktree touched today counts as recent, not listed", async () => {

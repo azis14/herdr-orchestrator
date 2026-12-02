@@ -50,7 +50,7 @@ describe("registry", () => {
     }
     const reg = loadRegistry(dir);
     expect(reg.projects.map((p) => p.name)).toEqual(["shop-api"]);
-    expect(reg.agents.map((a) => a.name)).toEqual(["claude", "cursor", "omp"]);
+    expect(reg.agents.map((a) => a.name)).toEqual(["claude", "cursor", "omp", "agy"]);
     expect(reg.defaultAgent).toBe("claude");
     // job agents: Cursor runs everything and skips the workspace-trust dialog (new worktrees are untrusted)
     const cursor = reg.agents.find((a) => a.name === "cursor")!;
@@ -59,6 +59,11 @@ describe("registry", () => {
     const omp = reg.agents.find((a) => a.name === "omp")!;
     expect(omp.jobArgs).toEqual(["--approval-mode", "yolo"]);
     expect(omp.resumeArgs).toEqual(["--resume", "{session}"]);
+    // agy: edits and safe commands auto-approved; no trust flag exists, so no worktreeArgs
+    const agy = reg.agents.find((a) => a.name === "agy")!;
+    expect(agy.jobArgs).toEqual(["--mode", "auto"]);
+    expect(agy.resumeArgs).toEqual(["--conversation", "{session}"]);
+    expect(agy.worktreeArgs).toBeUndefined();
     expect(reg.agents.every((a) => a.openArgs.length === 0)).toBe(true);
   });
 

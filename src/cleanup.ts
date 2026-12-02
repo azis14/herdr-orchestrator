@@ -1,11 +1,14 @@
+import fs from "node:fs";
+import path from "node:path";
 import type { Deps } from "../orch";
 import { lastActivity, type Activity } from "./activity";
 import { OrchError } from "./errors";
 import { HerdrError, type AgentInfo, type TabInfo } from "./herdr";
 import { appendLog, listJobs, loadJob, patchAgent, type JobAgent } from "./jobs";
+import { agySessions } from "./sessions";
 import { buildStatus, type StatusRow } from "./status";
 
-export type CleanupDeps = Pick<Deps, "herdr" | "reg" | "root" | "claudeProjects" | "children" | "now">;
+export type CleanupDeps = Pick<Deps, "herdr" | "reg" | "root" | "claudeProjects" | "agyStore" | "children" | "now">;
 export type Closes = "pane" | "tab" | "tab+workspace";
 
 export interface Candidate {
@@ -80,8 +83,10 @@ export async function checkAgent(
     return { ok: false, reason: `job ${row.jobId} waiting at ${row.stage}` };
   }
 
-  const sessionId = a.agent_session?.value;
-  const activity = sessionId ? lastActivity(d.claudeProjects, sessionId) : null;
+  const herdrSession = a.agent_session?.value;
+  const activity = herdrSession ? lastActivity(d.claudeProjects, herdrSession) : null;
+  const guessed = herdrSession ? undefined : agyFallbackSession(d, a);
+  const sessionId = herdrSession ?? guessed;
   const idleMs = activity ? d.now().getTime() - activity.at.getTime() : null;
   if (minIdleMs > 0 && idleMs !== null && idleMs < minIdleMs) {
     return { ok: false, reason: `active ${formatAge(idleMs)} ago` };
@@ -95,7 +100,28 @@ export async function checkAgent(
     if (!(e instanceof OrchError)) throw e; // HerdrError and the children runner's errors
     return { ok: false, reason: "process info unavailable" }; // can't prove it's idle, so leave it open
   }
-  return { ok: true, activity, idleMs, sessionId, token: pickToken(a.pane_id, a.state_change_seq, activity) };
+  // A guessed session is part of the pick: if the guess changes after listing, the user approved another conversation.
+  const token = pickToken(a.pane_id, a.state_change_seq, activity) + (guessed ? `#${guessed}` : "");
+  return { ok: true, activity, idleMs, sessionId, token };
+}
+
+/**
+ * Without Herdr's antigravity-cli integration Herdr never knows an agy agent's conversation, so take the newest agy
+ * conversation started in the agent's folder. Never in a project's base folder: the user's own agy chats live there.
+ */
+function agyFallbackSession(d: CleanupDeps, a: AgentInfo): string | undefined {
+  if (a.agent !== "agy" || !a.cwd) return undefined;
+  const cwd = path.resolve(a.cwd);
+  const real = (p: string) => {
+    try {
+      return fs.realpathSync(p);
+    } catch {
+      return path.resolve(p);
+    }
+  };
+  const realCwd = real(cwd);
+  if (d.reg.projects.some((p) => real(p.path) === realCwd)) return undefined;
+  return agySessions(d.agyStore, cwd)[0]?.id;
 }
 
 async function paneLastLine(d: CleanupDeps, paneId: string): Promise<string | undefined> {

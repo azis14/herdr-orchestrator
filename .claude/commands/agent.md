@@ -1,6 +1,6 @@
 ---
 description: Add an agent, change the default agent, or remove one
-argument-hint: add [claude|cursor] | default [name] | remove [name]
+argument-hint: add [claude|cursor|omp|agy] | default [name] | remove [name]
 allowed-tools: Bash(bun orch.ts agent:*), Bash(bun orch.ts setup:*), AskUserQuestion
 ---
 

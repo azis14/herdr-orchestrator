@@ -7,6 +7,8 @@ import { OrchError } from "../src/errors";
 import type { GitRunner } from "../src/git";
 import { newJob, setStage, upsertAgent } from "../src/jobs";
 import {
+  agyFolderStats,
+  agySessions,
   claudeDirName,
   claudeFolderStats,
   claudeSessions,
@@ -17,7 +19,7 @@ import {
   listProjects,
   listSessions,
 } from "../src/sessions";
-import { ok, testDeps, testRegistry, ws } from "./fakes";
+import { makeAgyStore, ok, testDeps, testRegistry, ws } from "./fakes";
 
 const tmp = (name: string) => fs.mkdtempSync(path.join(os.tmpdir(), `orch-${name}-`));
 
@@ -249,6 +251,123 @@ describe("cursorSessions", () => {
 
   test("missing dir: no sessions", () => {
     expect(cursorSessions(tmp("cursor"), "/r/none")).toEqual([]);
+  });
+});
+
+describe("agySessions", () => {
+  const T1 = "2026-12-01 08:36:43.812732028+00:00";
+  const T2 = "2026-12-01 09:00:00.5+00:00";
+  const T3 = "2026-11-30 10:00:00+07:00";
+
+  test("conversations of the folder, newest first", () => {
+    const root = tmp("agy");
+    makeAgyStore(root, [
+      { id: "a", title: "Older", modified: T1, uris: ["file:///r/shop"] },
+      { id: "b", title: "Newer", modified: T2, uris: ["file:///r/shop"] },
+      { id: "c", title: "Elsewhere", modified: T2, uris: ["file:///r/other"] },
+    ]);
+    expect(agySessions(root, "/r/shop")).toEqual([
+      { id: "b", title: "Newer", lastAt: "2026-12-01T09:00:00.500Z" },
+      { id: "a", title: "Older", lastAt: "2026-12-01T08:36:43.812Z" },
+    ]);
+    expect(agySessions(root, "/r/other/")).toEqual([{ id: "c", title: "Elsewhere", lastAt: "2026-12-01T09:00:00.500Z" }]);
+  });
+
+  test("an offset other than UTC", () => {
+    const root = tmp("agy");
+    makeAgyStore(root, [{ id: "a", title: "A", modified: T3, uris: ["file:///r/shop"] }]);
+    expect(agySessions(root, "/r/shop")[0].lastAt).toBe("2026-11-30T03:00:00.000Z");
+  });
+
+  test("belongs to its first workspace only", () => {
+    const root = tmp("agy");
+    makeAgyStore(root, [{ id: "a", title: "A", modified: T1, uris: ["file:///r/other", "file:///r/shop"] }]);
+    expect(agySessions(root, "/r/shop")).toEqual([]);
+  });
+
+  test("matches a percent-encoded folder", () => {
+    const root = tmp("agy");
+    makeAgyStore(root, [{ id: "a", title: "A", modified: T1, uris: ["file:///r/my%20shop%C3%A9"] }]);
+    expect(agySessions(root, "/r/my shopé").map((s) => s.id)).toEqual(["a"]);
+  });
+
+  test("sub-conversations are skipped", () => {
+    const root = tmp("agy");
+    makeAgyStore(root, [
+      { id: "child", title: "C", modified: T1, uris: ["file:///r/shop"], parent: "top" },
+      { id: "nested", title: "N", modified: T1, uris: ["file:///r/shop"], depth: 1 },
+      { id: "top", title: "T", modified: T1, uris: ["file:///r/shop"] },
+    ]);
+    expect(agySessions(root, "/r/shop").map((s) => s.id)).toEqual(["top"]);
+  });
+
+  test("killed conversations stay", () => {
+    const root = tmp("agy");
+    makeAgyStore(root, [{ id: "k", title: "K", modified: T1, uris: ["file:///r/shop"], killed: true }]);
+    expect(agySessions(root, "/r/shop").map((s) => s.id)).toEqual(["k"]);
+  });
+
+  test("title falls back to preview, then (untitled)", () => {
+    const root = tmp("agy");
+    makeAgyStore(root, [
+      { id: "p", preview: "Can you   add MCP?", modified: T2, uris: ["file:///r/shop"] },
+      { id: "u", modified: T1, uris: ["file:///r/shop"] },
+    ]);
+    expect(agySessions(root, "/r/shop").map((s) => s.title)).toEqual(["Can you add MCP?", "(untitled)"]);
+  });
+
+  test("bad rows are skipped, good ones kept", () => {
+    const root = tmp("agy");
+    const file = makeAgyStore(root, [{ id: "good", title: "G", modified: T1, uris: ["file:///r/shop"] }]);
+    const db = new Database(file);
+    const ins = db.prepare(
+      "INSERT INTO conversation_summaries (conversation_id, last_modified_time, workspace_uris, last_user_input_time) VALUES (?, ?, ?, ?)",
+    );
+    ins.run("json", T1, "not json", T1);
+    ins.run("uri", T1, JSON.stringify(["https://x/r/shop"]), T1);
+    ins.run("empty", T1, "[]", T1);
+    ins.run("time", "yesterday", JSON.stringify(["file:///r/shop"]), "yesterday");
+    db.close();
+    expect(agySessions(root, "/r/shop").map((s) => s.id)).toEqual(["good"]);
+  });
+
+  test("missing store", () => {
+    expect(agySessions(tmp("agy-none"), "/r/shop")).toEqual([]);
+    expect(agySessions(path.join(tmp("agy-none"), "nope"), "/r/shop")).toEqual([]);
+  });
+
+  test("a store without the table reads as no sessions", () => {
+    const root = tmp("agy");
+    const db = new Database(path.join(root, "conversation_summaries.db"));
+    db.run("CREATE TABLE x (y)");
+    db.close();
+    expect(agySessions(root, "/r/shop")).toEqual([]);
+    const junk = tmp("agy");
+    fs.writeFileSync(path.join(junk, "conversation_summaries.db"), "this is not sqlite");
+    expect(agySessions(junk, "/r/shop")).toEqual([]);
+  });
+
+  test("reading never writes next to the store (WAL mode, like agy's)", () => {
+    const root = tmp("agy");
+    const file = makeAgyStore(root, [{ id: "w", title: "Walled", modified: T1, uris: ["file:///r/shop"] }], { wal: true });
+    const when = new Date("2026-10-02T00:00:00Z");
+    fs.utimesSync(file, when, when);
+    const before = fs.readdirSync(root).sort();
+    expect(agySessions(root, "/r/shop").map((s) => s.id)).toEqual(["w"]);
+    expect(fs.readdirSync(root).sort()).toEqual(before);
+    expect(fs.statSync(file).mtime).toEqual(when);
+  });
+});
+
+describe("agyFolderStats", () => {
+  test("count and newest use of the folder", () => {
+    const root = tmp("agy");
+    makeAgyStore(root, [
+      { id: "a", title: "A", modified: "2026-12-01 08:00:00+00:00", uris: ["file:///r/shop"] },
+      { id: "b", title: "B", modified: "2026-12-01 09:00:00+00:00", uris: ["file:///r/shop"] },
+    ]);
+    expect(agyFolderStats(root, "/r/shop")).toEqual({ count: 2, lastUsed: new Date("2026-12-01T09:00:00Z") });
+    expect(agyFolderStats(tmp("agy-none"), "/r/shop")).toEqual({ count: 0, lastUsed: null });
   });
 });
 

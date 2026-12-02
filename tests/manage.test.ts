@@ -57,6 +57,17 @@ describe("addAgent", () => {
     expect(JSON.parse(read(dir, "projects.json"))).toEqual({ projects: [] });
   });
 
+  test("agy is a preset: first agent becomes the default", () => {
+    const dir = regDir();
+    const def = addAgent(dir, "agy");
+    expect(def).toEqual({ name: "agy", kind: "agy", openArgs: [], jobArgs: ["--mode", "auto"], resumeArgs: ["--conversation", "{session}"] });
+    expect(JSON.parse(read(dir, "agents.json"))).toEqual({ defaultAgent: "agy", agents: [def] });
+  });
+
+  test("an unknown agent lists every preset", () => {
+    expect(() => addAgent(regDir(), "nope")).toThrow(/Available: claude, cursor, omp, agy$/);
+  });
+
   test("add keeps existing agents and creates only a missing projects.json", () => {
     const dir = regDir({ defaultAgent: "claude", agents: [CLAUDE] });
     expect(addAgent(dir, "cursor")).toEqual(CURSOR);

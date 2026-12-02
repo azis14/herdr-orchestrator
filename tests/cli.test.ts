@@ -2,13 +2,14 @@ import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { main } from "../orch";
 import { OrchError } from "../src/errors";
 import { newJob, upsertAgent } from "../src/jobs";
 import { claudeDirName } from "../src/sessions";
 import { gitRunner, type GitRunner } from "../src/git";
 import type { Registry } from "../src/registry";
-import { fakeForge, gitFixture, ok, testDeps, testRegistry, ws } from "./fakes";
+import { fakeForge, gitFixture, makeAgyStore, ok, testDeps, testRegistry, ws } from "./fakes";
 
 describe("cli open", () => {
   test("opens with default agent", async () => {
@@ -532,6 +533,21 @@ describe("cli open/bash folders and sessions", () => {
     );
     expect(await main(["open", "shop-api", "--continue"], deps)).toBe(0);
     expect(out.join("\n")).toContain(`resumed "Fix tax" (s1) (also open in shop-api tab w5:t3)`);
+  });
+
+  test("open agy --continue resumes the folder's newest agy conversation", async () => {
+    const { deps, out, run } = testDeps();
+    const p = deps.reg.projects[0].path;
+    makeAgyStore(deps.agyStore, [
+      { id: "c-8", title: "Old", modified: "2026-12-01 08:00:00+00:00", uris: [pathToFileURL(p).href] },
+      { id: "c-9", title: "Fix tax", modified: "2026-12-01 09:00:00+00:00", uris: [pathToFileURL(p).href] },
+    ]);
+    expect(await main(["open", "shop-api", "agy", "--continue"], deps)).toBe(0);
+    expect(run.calls.find((c) => c[0] === "agent" && c[1] === "start")!.slice(-3)).toEqual(["--", "--conversation", "c-9"]);
+    expect(out.join("\n")).toContain(`resumed "Fix tax" (c-9)`);
+    out.length = 0;
+    expect(await main(["sessions", "shop-api", "agy", "--json"], deps)).toBe(0);
+    expect(JSON.parse(out.join("\n")).map((s: { id: string }) => s.id)).toEqual(["c-9", "c-8"]);
   });
 
   test("bash --folder opens there; a foreign folder is refused", async () => {
