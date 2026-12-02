@@ -8,9 +8,9 @@ import { listFolders, type Folder } from "./folders";
 import { HerdrError, type HerdrWorktree, type PaneInfo } from "./herdr";
 import { openJobs } from "./jobs";
 import { getProject } from "./registry";
-import { claudeFolderStats, cursorFolderStats } from "./sessions";
+import { agyFolderStats, claudeFolderStats, cursorFolderStats } from "./sessions";
 
-export type CleanWtDeps = Pick<Deps, "herdr" | "reg" | "root" | "git" | "claudeProjects" | "cursorChats" | "size" | "now">;
+export type CleanWtDeps = Pick<Deps, "herdr" | "reg" | "root" | "git" | "claudeProjects" | "cursorChats" | "agyStore" | "size" | "now">;
 
 /** A repo's main checkout, and the registered project at it, if any. */
 export interface Repo {
@@ -168,6 +168,7 @@ export async function inspectWorktree(
   times.push(
     claudeFolderStats(d.claudeProjects, f.path).lastUsed?.getTime() ?? null,
     cursorFolderStats(d.cursorChats, f.path).lastUsed?.getTime() ?? null,
+    agyFolderStats(d.agyStore, f.path).lastUsed?.getTime() ?? null,
   );
   const touchedMs = times.reduce<number | null>((max, t) => (t !== null && (max === null || t > max) ? t : max), null);
 
