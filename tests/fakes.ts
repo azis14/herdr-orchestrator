@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -105,6 +106,7 @@ export function testDeps(handlers: Record<string, FakeHandler> = {}, overrides: 
     editor: async () => ({ code: 0, stderr: "" }),
     claudeProjects: fs.mkdtempSync(path.join(os.tmpdir(), "orch-claude-")),
     cursorChats: fs.mkdtempSync(path.join(os.tmpdir(), "orch-cursor-")),
+    agyStore: fs.mkdtempSync(path.join(os.tmpdir(), "orch-agy-")),
     children: async () => [],
     size: async () => 0,
     forge: fakeForge({}),
@@ -147,4 +149,35 @@ export function gitFixture() {
     return wt;
   };
   return { root, repo, add };
+}
+
+export interface AgyRow {
+  id: string;
+  title?: string;
+  preview?: string;
+  /** agy's datetime text, e.g. `2026-12-01 08:36:43.812732028+00:00`. */
+  modified: string;
+  uris: string[];
+  parent?: string;
+  depth?: number;
+  killed?: boolean;
+}
+
+/** `<root>/conversation_summaries.db` with agy's real `conversation_summaries` schema and these rows. */
+export function makeAgyStore(root: string, rows: AgyRow[], o: { wal?: boolean } = {}): string {
+  fs.mkdirSync(root, { recursive: true });
+  const file = path.join(root, "conversation_summaries.db");
+  const db = new Database(file);
+  if (o.wal) db.run("PRAGMA journal_mode=WAL");
+  db.run(
+    "CREATE TABLE IF NOT EXISTS `conversation_summaries` (`conversation_id` text,`title` text NOT NULL DEFAULT \"\",`preview` text NOT NULL DEFAULT \"\",`step_count` integer NOT NULL DEFAULT 0,`last_modified_time` datetime NOT NULL,`workspace_uris` text NOT NULL,`status` text NOT NULL DEFAULT \"\",`source` text NOT NULL DEFAULT \"\",`project_id` text NOT NULL DEFAULT \"\",`agent_name` text NOT NULL DEFAULT \"\",`parent_conversation_id` text NOT NULL DEFAULT \"\",`nesting_depth` integer NOT NULL DEFAULT 0,`battle_id` text NOT NULL DEFAULT \"\",`winning_conversation_id` text NOT NULL DEFAULT \"\",`not_fully_idle` numeric NOT NULL DEFAULT false,`killed` numeric NOT NULL DEFAULT false,`last_user_input_time` datetime NOT NULL,`last_user_input_step_index` integer NOT NULL DEFAULT -1,`app_data_dir` text NOT NULL DEFAULT \"\",`raw_summary` blob,`group_id` text NOT NULL DEFAULT \"\",PRIMARY KEY (`conversation_id`))",
+  );
+  for (const r of rows) {
+    db.run(
+      "INSERT INTO conversation_summaries (conversation_id, title, preview, last_modified_time, workspace_uris, parent_conversation_id, nesting_depth, killed, last_user_input_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      [r.id, r.title ?? "", r.preview ?? "", r.modified, JSON.stringify(r.uris), r.parent ?? "", r.depth ?? 0, r.killed ? 1 : 0, r.modified],
+    );
+  }
+  db.close();
+  return file;
 }

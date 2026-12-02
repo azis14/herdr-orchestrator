@@ -41,6 +41,8 @@ export interface Deps {
   claudeProjects: string;
   /** Cursor's chat root (`~/.cursor/chats`). */
   cursorChats: string;
+  /** agy's (Antigravity CLI) state dir (`~/.gemini/antigravity-cli`); only `conversation_summaries.db` is read, from a copy. */
+  agyStore: string;
   children: ChildrenRunner;
   /** Bytes deleting a folder would free. */
   size: SizeRunner;
@@ -664,6 +666,7 @@ if (import.meta.main) {
       editor: vscodeRunner,
       claudeProjects: path.join(os.homedir(), ".claude", "projects"),
       cursorChats: path.join(os.homedir(), ".cursor", "chats"),
+      agyStore: path.join(os.homedir(), ".gemini", "antigravity-cli"),
       children: procChildren,
       size: uniqueBytes,
       forge: forgeRunner,

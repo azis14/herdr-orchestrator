@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Deps } from "../orch";
 import { lastMessage, newest, readEntries, type Entry } from "./activity";
 import { OrchError } from "./errors";
@@ -162,29 +163,37 @@ interface CursorMeta {
 }
 
 /**
- * The chat's meta row "0" (hex-encoded JSON). null if the store can't be read or has none.
- * Cursor's stores are in WAL mode, where even a read-only open creates or touches `-wal` and `-shm` next to the
- * store, so this reads a copy in a temp dir and never opens the original.
+ * Runs `read` on a copy of the SQLite `store` (and its `-wal`, when it holds anything) in a temp dir; null if the
+ * store is missing or `read` throws (locked, corrupt, not a database, another schema). Agent stores are in WAL
+ * mode, where even a read-only open creates or touches `-wal` and `-shm` next to the store, so the original is
+ * never opened.
  */
-function readCursorMeta(store: string): CursorMeta | null {
+function readStoreCopy<T>(store: string, read: (db: Database) => T): T | null {
   if (!fs.existsSync(store)) return null;
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "orch-cursor-read-"));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "orch-store-read-"));
   let db: Database | undefined;
   try {
     const copy = path.join(tmp, "store.db");
     fs.copyFileSync(store, copy);
     if (fileSize(`${store}-wal`) > 0) fs.copyFileSync(`${store}-wal`, `${copy}-wal`);
     db = new Database(copy);
-    const row = db.query("SELECT value FROM meta WHERE key = '0'").get() as { value?: string } | null;
-    if (!row?.value) return null;
-    const meta = JSON.parse(Buffer.from(row.value, "hex").toString("utf8"));
-    return meta && typeof meta === "object" ? meta : null;
+    return read(db);
   } catch {
-    return null; // locked, corrupt or not a database: skip this chat
+    return null;
   } finally {
     db?.close();
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+}
+
+/** The chat's meta row "0" (hex-encoded JSON). null if the store can't be read or has none. */
+function readCursorMeta(store: string): CursorMeta | null {
+  return readStoreCopy(store, (db) => {
+    const row = db.query("SELECT value FROM meta WHERE key = '0'").get() as { value?: string } | null;
+    if (!row?.value) return null;
+    const meta = JSON.parse(Buffer.from(row.value, "hex").toString("utf8"));
+    return meta && typeof meta === "object" ? (meta as CursorMeta) : null;
+  });
 }
 
 function fileSize(file: string): number {
@@ -225,9 +234,72 @@ export function cursorFolderStats(cursorChats: string, folder: string): FolderSt
   return { count: dirs.length, lastUsed: newestMtime(dirs.flatMap(cursorStoreFiles)) };
 }
 
+// --- agy (Antigravity CLI) ------------------------------------------------------------------------
+
+interface AgyRow {
+  conversation_id: string;
+  title: string;
+  preview: string;
+  last_modified_time: string;
+  workspace_uris: string;
+  parent_conversation_id: string;
+  nesting_depth: number;
+}
+
+/** agy's datetime text (`2026-12-01 08:36:43.812732028+00:00`) as a Date; null if it doesn't parse. */
+function agyTime(s: unknown): Date | null {
+  const m = typeof s === "string" && /^(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d:\d\d)(?:\.(\d+))?(Z|[+-]\d\d:\d\d)?$/.exec(s.trim());
+  if (!m) return null;
+  const frac = m[3] ? `.${m[3].slice(0, 3).padEnd(3, "0")}` : "";
+  const d = new Date(`${m[1]}T${m[2]}${frac}${m[4] ?? "Z"}`);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/** The folder a conversation started in: its first workspace URI. null if missing or not a `file:` URI. */
+function agyFolder(uris: string): string | null {
+  try {
+    const list = JSON.parse(uris);
+    return Array.isArray(list) && typeof list[0] === "string" ? path.resolve(fileURLToPath(list[0])) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * agy conversations started in `folder`, newest first, from `conversation_summaries.db` in `agyStore` (read from a
+ * copy). Conversations started by another one (subagents, swarm workers) are not sessions; killed ones are, since
+ * that is what a closed pane leaves behind. Anything unreadable is no sessions.
+ */
+export function agySessions(agyStore: string, folder: string): Session[] {
+  const rows =
+    readStoreCopy(path.join(agyStore, "conversation_summaries.db"), (db) =>
+      db
+        .query(
+          "SELECT conversation_id, title, preview, last_modified_time, workspace_uris, parent_conversation_id, nesting_depth FROM conversation_summaries",
+        )
+        .all() as AgyRow[],
+    ) ?? [];
+  const want = path.resolve(folder);
+  const sessions: Session[] = [];
+  for (const r of rows) {
+    if (r.parent_conversation_id || Number(r.nesting_depth) > 0) continue;
+    if (agyFolder(r.workspace_uris) !== want) continue;
+    const at = agyTime(r.last_modified_time);
+    if (!at) continue;
+    sessions.push({ id: r.conversation_id, title: shorten(r.title || r.preview || "(untitled)"), lastAt: at.toISOString() });
+  }
+  return sessions.sort((a, b) => b.lastAt.localeCompare(a.lastAt));
+}
+
+/** Conversation count and newest use for `folder`. The store holds every conversation, so this is the same read. */
+export function agyFolderStats(agyStore: string, folder: string): FolderStats {
+  const sessions = agySessions(agyStore, folder);
+  return { count: sessions.length, lastUsed: sessions.length ? new Date(sessions[0].lastAt) : null };
+}
+
 // --- Listings -------------------------------------------------------------------------------------
 
-export type SessionDeps = Pick<Deps, "herdr" | "git" | "root" | "claudeProjects" | "cursorChats" | "reg">;
+export type SessionDeps = Pick<Deps, "herdr" | "git" | "root" | "claudeProjects" | "cursorChats" | "agyStore" | "reg">;
 
 /**
  * A folder with how much the agent has been used there, and the job that owns it, if any. For worktrees `sessions`
@@ -242,6 +314,7 @@ export interface FolderEntry extends Folder {
 const READERS: Record<string, { sessions: typeof claudeSessions; stats: typeof claudeFolderStats; root: (d: SessionDeps) => string }> = {
   claude: { sessions: claudeSessions, stats: claudeFolderStats, root: (d) => d.claudeProjects },
   cursor: { sessions: cursorSessions, stats: cursorFolderStats, root: (d) => d.cursorChats },
+  agy: { sessions: agySessions, stats: agyFolderStats, root: (d) => d.agyStore },
 };
 
 function reader(a: AgentDef) {
