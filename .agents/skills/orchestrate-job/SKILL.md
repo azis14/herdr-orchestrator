@@ -7,7 +7,7 @@ description: Use when the user hands the orchestrator a piece of work that spans
 
 You are the orchestrator. Agents work in their repos; you hold the full picture, answer what one repo can learn from another, and bring the user only what needs them. The user should never have to visit an agent's pane.
 
-Mechanics go through the script (`bun orch.ts …`, run from the orchestrator root, written `orch` below). Judgment stays with you. For driving each agent, use the `claude-code` or `cursor-cli` skill; for Herdr itself, the `herdr` skill.
+Mechanics go through the script (`bun orch.ts …`, run from the orchestrator root, written `orch` below). Judgment stays with you. For driving each agent, use its skill (`claude-code`, `cursor-cli`, `omp-cli` or `agy-cli`); for Herdr itself, the `herdr` skill.
 
 Job record: `jobs/<id>/job.json` (state, agents), `summary.md` (what the user reads), `log.md` (every routed question and answer, every instruction forwarded).
 
@@ -26,7 +26,7 @@ Job record: `jobs/<id>/job.json` (state, agents), `summary.md` (what the user re
 3. For each project, read the context files listed in `registry/projects.json`, then decide:
    - **Worktree mode.** If the repo defines its own worktree flow (e.g. a repo command that creates its worktree), use `--repo-worktree`. Otherwise use the default, a fresh herdr worktree off `origin/dev` on `feature/<job-id>`.
    - **Required ids.** If the repo's flow needs a REQ/SPEC/TASK id, ask the user for it now.
-   - **Agent.** Claude unless the user named Cursor for this job or project.
+   - **Agent.** Claude unless the user named another registered agent (Cursor, OMP, agy) for this job or project.
 4. `orch job spawn <id> <project> [agent] [--repo-worktree]` for each project, **one at a time** (each spawn rewrites `job.json`). Never add `--trust` (Herdr repository trust) unless the user asked; if Herdr refuses for trust, ask the user.
    - Job agent names are `<project>-<slug>-<hash>`, unique per job. If a spawn fails with `start-failed` (e.g. a startup trust dialog), the pane and worktree are already recorded. Resolve the dialog with the user, then run `job spawn` again to adopt the agent.
 5. Tell the user what was spawned (`orch status`).

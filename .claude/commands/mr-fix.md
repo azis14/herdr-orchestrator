@@ -39,7 +39,7 @@ From here on, `<ref>` is `<project> <number>` and `<label>` is `fix <kind> <numb
 
 ## 4. Open the agent
 
-`bun orch.ts open <project> [agent] --folder <path> --topic "<label>"`. The output is `opened <name> (<agent>) in <project>: workspace W tab T pane P …`; keep the agent name, its kind (Claude or Cursor) and the pane.
+`bun orch.ts open <project> [agent] --folder <path> --topic "<label>"`. The output is `opened <name> (<agent>) in <project>: workspace W tab T pane P …`; keep the agent name, its kind (Claude, Cursor, OMP or agy) and the pane.
 
 Then handle the trust prompt exactly as `/open` step 4 does (`.claude/commands/open.md`): read the pane before sending anything; a trust dialog goes to the user as "Trust this folder" / "Quit"; send only their pick. If they quit, ask about closing the tab as `/open` does, then stop. If `open` failed with `agent_not_ready` and the pane shows no trust dialog, report the pane as left open and stop.
 
@@ -71,13 +71,13 @@ Leave out the "Orchestrator CLI" line only for case 1, the repo's own `/mr-fix` 
 
 ## 6. Watch
 
-Drive the agent as the `claude-code` or `cursor-cli` skill describes (reading, blocked states, send-keys). Loop:
+Drive the agent as its skill describes (`claude-code`, `cursor-cli`, `omp-cli` or `agy-cli`: reading, blocked states, which keys answer a prompt). Loop:
 
 1. `herdr agent wait <name> --timeout 900000`, run with the Bash tool's `run_in_background: true`, so this agent is free meanwhile (a background call isn't bound by the Bash `timeout`). You're re-invoked when it exits: it settles on idle, done or blocked, or times out after 15 minutes. Don't poll its output file; end your turn and wait for the re-invocation. Never start a second wait on this agent while one is still running. As the skills say, a timeout doesn't mean anything was lost: read the screen before doing anything.
 2. `herdr agent get <name>` and `herdr agent read <name> --source visible --lines 60` (`--source recent-unwrapped --lines 200` for a long reply).
 3. Act on what the screen shows:
-   - **A question** (prose, or the agent's own choice list) → ask the user with AskUserQuestion, naming the agent and the MR: the agent's own options as the options (more than 4: 3 per page plus "More…"), or a free-text question when it gives none. Send back exactly their answer: an option's number with `herdr agent send-keys <name> <n>`, or their words with `herdr agent prompt <name> '<answer>'`, each `'` in it written `'\''` (for free text to a choice list, first pick the list's own free-text entry).
-   - **A permission or approval dialog** → ask the user with the agent, the project and the exact request in the question and the dialog's own options as the options. Send only the option they pick, with `herdr agent send-keys <name> <n>`.
+   - **A question** (prose, or the agent's own choice list) → ask the user with AskUserQuestion, naming the agent and the MR: the agent's own options as the options (more than 4: 3 per page plus "More…"), or a free-text question when it gives none. Send back exactly their answer: an option as the agent's skill says (its number with `herdr agent send-keys <name> <n>`; agy's unnumbered menus with arrow keys, reading the screen before `enter`), or their words with `herdr agent prompt <name> '<answer>'`, each `'` in it written `'\''` (for free text to a choice list, first pick the list's own free-text entry).
+   - **A permission or approval dialog** → ask the user with the agent, the project and the exact request in the question and the dialog's own options as the options. Send only the option they pick, with the keys the agent's skill says (`herdr agent send-keys <name> <n>` for a numbered option).
    - **Done** (it has given its results report) → step 7. If the report doesn't fit what `read` recovers, ask it for the report as a file path, as the `claude-code` skill says, and read that file.
    - **Still `working`** after a timeout → compare with the screen from the previous read. Changed (beyond a spinner or timer) → back to 1. Unchanged → ask "`<name>` has shown nothing new on `<label>` for at least `<15 × n>` minutes." (`n`: the timed-out waits in a row with the screen unchanged; a change resets it) with "Keep waiting" / "Stop watching". "Keep waiting" → back to 1. "Stop watching" leaves the agent running: tell the user where it is (workspace, tab, agent name) and end here, with no cleanup offer.
    - Anything you can't classify → show the user the screen's last lines and ask what to do; never guess.

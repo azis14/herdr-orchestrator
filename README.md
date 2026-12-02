@@ -2,7 +2,7 @@
 
 The control room for a Herdr session. From this one directory you can:
 
-- **open** an agent (Claude Code, Cursor, or OMP) on any registered project with one command,
+- **open** an agent (Claude Code, Cursor, OMP or agy) on any registered project with one command,
 - see the **status** of every agent across Herdr workspaces, by project and job,
 - run cross-project **jobs**: one agent per repo, driven through design → plan → build, with every question, decision and result reported back here.
 
@@ -12,8 +12,8 @@ The control room for a Herdr session. From this one directory you can:
 - [Herdr](https://herdr.dev): the terminal workspace the agents live in. Run the orchestrator from inside a Herdr pane (`HERDR_ENV=1`).
 - git: job agents work in their own worktrees.
 - Optional, for `/mr-review` and `/mr-fix`: [`gh`](https://cli.github.com) for GitHub pull requests, [`glab`](https://gitlab.com/gitlab-org/cli) for GitLab merge requests, logged in.
-- At least one agent CLI: [Claude Code](https://claude.com/claude-code) (`claude`), [Cursor CLI](https://cursor.com/cli) (`cursor-agent`), and/or Oh My Pi (`omp`).
-- Recommended for jobs: Claude job agents use your own Claude Code permission settings. With `"permissions": { "defaultMode": "auto" }` in `~/.claude/settings.json` they rarely stop to ask; without it, expect a permission prompt for most edits and commands, each routed back to you. (Cursor job agents run with `--force`; OMP job agents run with `--approval-mode yolo`.)
+- At least one agent CLI: [Claude Code](https://claude.com/claude-code) (`claude`), [Cursor CLI](https://cursor.com/cli) (`cursor-agent`), Oh My Pi (`omp`), and/or the Antigravity CLI (`agy`).
+- Recommended for jobs: Claude job agents use your own Claude Code permission settings. With `"permissions": { "defaultMode": "auto" }` in `~/.claude/settings.json` they rarely stop to ask; without it, expect a permission prompt for most edits and commands, each routed back to you. (Cursor job agents run with `--force`; OMP job agents run with `--approval-mode yolo`; agy job agents run with `--mode auto`, which auto-approves edits and safe commands and asks about the rest. agy asks once to trust each new folder, job worktrees included, and that comes to you. A stopped agy job agent resumes its conversation, except one spawned with `--repo-worktree`: it reopens fresh, and you can resume its conversation with `/open --resume`.)
 
 ## Getting started
 
@@ -52,7 +52,7 @@ Then, for example:
 | `/mr-fix <MR/PR URL \| project id> [agent]` | Fixes the open review threads of an MR/PR in an agent tab of its project, in a worktree on the MR's own branch, watched from here (it waits on the agent in the background, so you can keep working). The agent commits and pushes to that branch, replies in each thread and resolves the fixed ones. Refuses fork MRs/PRs. |
 | `/register <path> [name]` | Reads the repo, proposes a name, description and context files, and saves them after you approve. |
 | `/unregister <project>` | Removes a project from the registry (refused while an unfinished job includes it). The repo itself is untouched. The orchestrator's own entry can't be removed. |
-| `/agent add\|default\|remove <name>` | Adds Claude, Cursor or OMP, switches the default agent, or removes one. |
+| `/agent add\|default\|remove <name>` | Adds Claude, Cursor, OMP or agy, switches the default agent, or removes one. |
 | `/job <request>` | Starts a cross-project job. Also `/job list`, `/job show <id>`, `/job resume <id>`. |
 
 Whenever a command needs you to choose (a project, a folder, a session, which agents to close, approving a design), it shows the options as a picker rather than asking you to type. Leave out the project and the command asks for it.
@@ -69,7 +69,7 @@ bun orch.ts status [--json]
 bun orch.ts cleanup [workspace...] [--idle 1h] [--json] | cleanup --close <pick...>
 bun orch.ts clean-wt <project | path | .> [--idle D] [--json] | clean-wt <project | path | .> --remove <pick...>
 bun orch.ts setup [--json]
-bun orch.ts agent add <claude|cursor|omp> | agent default <name> | agent remove <name>
+bun orch.ts agent add <claude|cursor|omp|agy> | agent default <name> | agent remove <name>
 bun orch.ts project list [--json]
 bun orch.ts project add <path> --description D [--name N] [--context a,b,c]
 bun orch.ts project remove <name>
@@ -119,14 +119,14 @@ By default each job agent works in its own linked worktree at `<repo>.worktrees/
 
 - `registry/projects/<project>.md` (optional): your own notes on a project, kept outside its repo. Its `## mr-review` section (or the whole body, if it has none) goes into every `/mr-review` brief. Its frontmatter can set `mrReview.skill`, a repo-relative review skill read from the MR's head: on that project it replaces the repo-rules and simplification reviewer, run read-only and reporting findings only. `bun orch.ts project context <project>` shows what the review will use. A missing file changes nothing; a malformed one is reported as a warning and never blocks a review. `registry/project-example.md` shows the format.
 
-All of these are local (git-ignored); `/orch-setup`, `/register`, `/unregister` and `/agent` write the JSON files, and you write the notes files. `registry/agents-example.json` and `registry/projects-example.json` show the format. Claude, Cursor and OMP are offered: a new agent kind also needs a skill under `.agents/skills/` that teaches the orchestrator how to drive it.
+All of these are local (git-ignored); `/orch-setup`, `/register`, `/unregister` and `/agent` write the JSON files, and you write the notes files. `registry/agents-example.json` and `registry/projects-example.json` show the format. Claude, Cursor, OMP and agy are offered: a new agent kind also needs a skill under `.agents/skills/` that teaches the orchestrator how to drive it.
 
 ## Skills
 
 Skill sources live in `.agents/skills/<name>/`, with `.claude/skills/<name>` symlinked to each.
 
 - `orchestrate-job`: runs a job end to end
-- `claude-code`, `cursor-cli`, `omp-cli`: how to start, prompt, read and unblock each agent through Herdr
+- `claude-code`, `cursor-cli`, `omp-cli`, `agy-cli`: how to start, prompt, read and unblock each agent through Herdr
 - General-purpose skills (`brainstorming`, `writing-plans`, `executing-plans`, …) from [obra/superpowers](https://github.com/obra/superpowers), pinned in `skills-lock.json`
 
 When a job agent needs a skill, it uses the repo's own copy if there is one, otherwise this orchestrator's copy by absolute path (`bun orch.ts skills <project> --resolve <skill>`). The orchestrator never installs or edits skills inside a repo.
