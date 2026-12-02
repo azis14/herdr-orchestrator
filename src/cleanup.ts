@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import type { Deps } from "../orch";
 import { lastActivity, type Activity } from "./activity";
@@ -84,7 +85,8 @@ export async function checkAgent(
 
   const herdrSession = a.agent_session?.value;
   const activity = herdrSession ? lastActivity(d.claudeProjects, herdrSession) : null;
-  const sessionId = herdrSession ?? agyFallbackSession(d, a);
+  const guessed = herdrSession ? undefined : agyFallbackSession(d, a);
+  const sessionId = herdrSession ?? guessed;
   const idleMs = activity ? d.now().getTime() - activity.at.getTime() : null;
   if (minIdleMs > 0 && idleMs !== null && idleMs < minIdleMs) {
     return { ok: false, reason: `active ${formatAge(idleMs)} ago` };
@@ -98,7 +100,9 @@ export async function checkAgent(
     if (!(e instanceof OrchError)) throw e; // HerdrError and the children runner's errors
     return { ok: false, reason: "process info unavailable" }; // can't prove it's idle, so leave it open
   }
-  return { ok: true, activity, idleMs, sessionId, token: pickToken(a.pane_id, a.state_change_seq, activity) };
+  // A guessed session is part of the pick: if the guess changes after listing, the user approved another conversation.
+  const token = pickToken(a.pane_id, a.state_change_seq, activity) + (guessed ? `#${guessed}` : "");
+  return { ok: true, activity, idleMs, sessionId, token };
 }
 
 /**
@@ -108,7 +112,15 @@ export async function checkAgent(
 function agyFallbackSession(d: CleanupDeps, a: AgentInfo): string | undefined {
   if (a.agent !== "agy" || !a.cwd) return undefined;
   const cwd = path.resolve(a.cwd);
-  if (d.reg.projects.some((p) => path.resolve(p.path) === cwd)) return undefined;
+  const real = (p: string) => {
+    try {
+      return fs.realpathSync(p);
+    } catch {
+      return path.resolve(p);
+    }
+  };
+  const realCwd = real(cwd);
+  if (d.reg.projects.some((p) => real(p.path) === realCwd)) return undefined;
   return agySessions(d.agyStore, cwd)[0]?.id;
 }
 

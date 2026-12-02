@@ -16,12 +16,12 @@ How the orchestrator drives an Antigravity CLI (`agy`) agent running in a Herdr 
 
 ## Menus: never send a digit
 
-agy's choice prompts are unnumbered ↑/↓ menus, so `send-keys <n>` does nothing useful. For every menu (the trust prompt, a permission prompt, a choice question):
+agy's choice prompts are unnumbered ↑/↓ menus (a `>` before the highlighted option, `↑/↓ Navigate · enter Confirm` below), so `send-keys <n>` does nothing useful. Send menu keys to the **pane** (`herdr agent get <name>` gives `pane_id`): it works even before Herdr knows the agent, as after a failed start. For every menu (the trust prompt, a permission prompt, a choice question):
 
-1. `herdr pane read <pane> --source visible --lines 40` before sending anything. Without Herdr's agy integration, a prompt may show as `idle` instead of `blocked`.
-2. Move with one `herdr agent send-keys <name> up` or `down` per call.
+1. `herdr pane read <pane> --source visible --lines 40` before sending anything.
+2. Move with one `herdr pane send-keys <pane> up` or `down` per call.
 3. Read the screen again and check that the highlighted (`>`) option is the user's pick. Keys sent back-to-back have landed on the wrong option before.
-4. Only then `herdr agent send-keys <name> enter`.
+4. Only then `herdr pane send-keys <pane> enter`.
 
 This is verified for the trust prompt only. On the first real permission prompt, check that it works the same way and correct this section if it doesn't.
 
@@ -32,6 +32,7 @@ herdr agent prompt <name> "<task text>" --wait --timeout 600000
 ```
 
 - `--wait` returns at the first settled state: `idle`, `done`, or `blocked`. A timeout or `agent_prompt_stalled` doesn't prove the prompt was lost. Read the screen before resending anything.
+- **`idle` or `done` is not proof it's waiting for a prompt.** Without Herdr's agy integration, a permission prompt or a question menu can show as `idle`. After every settled state, read `--source visible`. If a menu is on screen, handle it as blocked (below). **Never `herdr agent prompt` while a menu is showing:** the prompt ends with Enter, which would confirm the highlighted option, possibly approving a command without the user.
 - **Pointing it at a skill.** Resolve it first: `bun orch.ts skills <project> --resolve <skill>`. agy loads `.agents/skills/*/SKILL.md` natively but has no documented way to invoke one by name, and it never loads `.claude/skills`. So always give the path: "Read and follow the skill at `<path>`", followed by the task.
 - **Repo rules.** agy loads `AGENTS.md`, `GEMINI.md` and `.agents/rules/*.md` from its folder up to the repo root. It does **not** read `CLAUDE.md`: in a repo whose rules live in `CLAUDE.md`, start the first prompt with "Read CLAUDE.md first and follow it."
 - **Job prompts always end with the stop rules** (below).

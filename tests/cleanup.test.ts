@@ -704,15 +704,26 @@ describe("agy session fallback", () => {
     expect((await findDormant(deps, opts)).candidates[0].sessionId).toBeUndefined();
   });
 
-  test("the pick token doesn't depend on the fallback", async () => {
+  test("a guess that changed since listing refuses the stale pick", async () => {
     const dir = wt();
-    const empty = setup({ agents: [agyAgent(dir)] }).deps;
-    const filled = setup({ agents: [agyAgent(dir)] }).deps;
-    makeAgyStore(filled.agyStore, [conv("c-1", dir, "2026-10-23 09:00:00+00:00")]);
-    const a = (await findDormant(empty, opts)).candidates[0];
-    const b = (await findDormant(filled, opts)).candidates[0];
-    expect(a.sessionId).toBeUndefined();
-    expect(b.sessionId).toBe("c-1");
-    expect(b.pick).toBe(a.pick);
+    const { deps, run } = setup({ agents: [agyAgent(dir)] });
+    makeAgyStore(deps.agyStore, [conv("c-1", dir, "2026-10-23 09:00:00+00:00")]);
+    const listed = (await findDormant(deps, opts)).candidates[0];
+    expect(listed.sessionId).toBe("c-1");
+    makeAgyStore(deps.agyStore, [conv("c-2", dir, "2026-10-23 10:00:00+00:00")]);
+    const r = await closeAgents(deps, [listed.pick]);
+    expect(r.refused).toEqual([{ pick: listed.pick, reason: "changed since listing" }]);
+    expect(run.calls.some((c) => c[1] === "close")).toBe(false);
+  });
+
+  test("a symlinked project path still counts as the base folder", async () => {
+    const { deps } = setup({ agents: [] });
+    const real = fs.realpathSync(wt());
+    const link = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "orch-agy-link-")), "shop");
+    fs.symlinkSync(real, link);
+    deps.reg.projects[0].path = link;
+    deps.herdr = setup({ agents: [agyAgent(real)] }).deps.herdr;
+    makeAgyStore(deps.agyStore, [conv("mine", real, "2026-10-23 09:00:00+00:00")]);
+    expect((await findDormant(deps, opts)).candidates[0].sessionId).toBeUndefined();
   });
 });
