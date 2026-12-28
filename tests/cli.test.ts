@@ -167,6 +167,55 @@ describe("cli project", () => {
       expect(err.join("\n")).toContain("project add");
     }
   });
+
+  test("project list without --like has no suggested field", async () => {
+    const { deps, out } = testDeps();
+    expect(await main(["project", "list", "--json"], deps)).toBe(0);
+    for (const row of JSON.parse(out.join("\n"))) expect(row).not.toHaveProperty("suggested");
+  });
+
+  test("project list --like ranks prefix matches first", async () => {
+    const { deps, out } = testDeps({}, { reg: testRegistry(["notebook", "aura-api", "aura-ui", "shop-api"]) });
+    expect(await main(["project", "list", "--like", "aura", "--json"], deps)).toBe(0);
+    const rows: { name: string; suggested: boolean }[] = JSON.parse(out.join("\n"));
+    expect(rows.filter((r) => r.suggested).map((r) => r.name).sort()).toEqual(["aura-api", "aura-ui"]);
+    expect(rows.slice(0, 2).every((r) => r.suggested)).toBe(true);
+    expect(rows.slice(2).every((r) => !r.suggested)).toBe(true);
+    expect(rows).toHaveLength(4);
+  });
+
+  test("project list --like suggests a typo", async () => {
+    const { deps, out } = testDeps({}, { reg: testRegistry(["aura-api", "notebook"]) });
+    expect(await main(["project", "list", "--like", "auar-api", "--json"], deps)).toBe(0);
+    const rows: { name: string; suggested: boolean }[] = JSON.parse(out.join("\n"));
+    expect(rows[0]).toMatchObject({ name: "aura-api", suggested: true });
+  });
+
+  test("project list --like with an unrelated name suggests none", async () => {
+    const { deps, out } = testDeps();
+    expect(await main(["project", "list", "--like", "/no/such", "--json"], deps)).toBe(0);
+    const rows: { name: string; suggested: boolean }[] = JSON.parse(out.join("\n"));
+    expect(rows.map((r) => r.name)).toEqual(["shop-api", "shop-ui"]);
+    expect(rows.every((r) => r.suggested === false)).toBe(true);
+  });
+
+  test("project list --like reorders the text listing", async () => {
+    const { deps, out } = testDeps({}, { reg: testRegistry(["notebook", "aura-api"]) });
+    expect(await main(["project", "list", "--like", "aura"], deps)).toBe(0);
+    expect(out.join("\n").split("\n").map((l) => l.split("  ")[0])).toEqual(["aura-api", "notebook"]);
+  });
+
+  test("project list --like without a name is a usage error", async () => {
+    const { deps, err } = testDeps();
+    expect(await main(["project", "list", "--like"], deps)).toBe(1);
+    expect(err.join("\n")).toContain("project list");
+  });
+
+  test("open still requires the exact project name", async () => {
+    const { deps, err } = testDeps({}, { reg: testRegistry(["aura-api"]) });
+    expect(await main(["open", "auar-api"], deps)).toBe(1);
+    expect(err.join("\n")).toContain('unknown project "auar-api"');
+  });
 });
 
 describe("cli cleanup", () => {

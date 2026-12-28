@@ -23,6 +23,7 @@ import { procChildren, type ChildrenRunner } from "./src/proc";
 import { loadProjectContext } from "./src/projectctx";
 import { addProject, getAgent, getProject, loadRegistry, ORCH_ROOT, type Registry } from "./src/registry";
 import { listFolderEntries, listProjects, listSessions } from "./src/sessions";
+import { rankByName } from "./src/suggest";
 import { projectSkills, resolveSkill, scanSkills } from "./src/skills";
 import { detect, formatDetection } from "./src/setup";
 import { spawnJobAgent } from "./src/spawn";
@@ -76,7 +77,8 @@ const USAGE = `usage: bun orch.ts <command>
                                  the project's base folder and git worktrees, with the agent's sessions in each
   sessions <project> [agent] [--folder F] [--json]
                                  the agent's sessions started in a folder (default: the base folder), newest first
-  project list [--json]          registered projects, most recently used first
+  project list [--like NAME] [--json]
+                                 registered projects, most recently used first; --like ranks close names first
   project add <path> --description D [--name N] [--context a,b,c]
                                  register a repo as a project
   project add-self               register the orchestrator repo itself (what /setup runs)
@@ -261,7 +263,7 @@ const commands: Record<string, Command> = {
   async project(args, deps) {
     const [sub, ...rest] = args;
     const usage =
-      "usage: project list [--json] | project add <path> --description D [--name N] [--context a,b,c] | project add-self | project remove <name> | project context <name> [--json]";
+      "usage: project list [--like NAME] [--json] | project add <path> --description D [--name N] [--context a,b,c] | project add-self | project remove <name> | project context <name> [--json]";
     if (sub === "context") {
       const { positionals, values } = parseArgs({ args: rest, allowPositionals: true, options: { json: { type: "boolean" } } });
       if (positionals.length !== 1) throw new OrchError(usage);
@@ -281,11 +283,26 @@ const commands: Record<string, Command> = {
       return 0;
     }
     if (sub === "list") {
-      const { values } = parseArgs({ args: rest, options: { json: { type: "boolean" } } });
-      const rows = listProjects(deps);
+      let values: { json?: boolean; like?: string };
+      try {
+        ({ values } = parseArgs({ args: rest, options: { json: { type: "boolean" }, like: { type: "string" } } }));
+      } catch (e) {
+        if (String((e as { code?: unknown })?.code ?? "").startsWith("ERR_PARSE_ARGS")) throw new OrchError(usage);
+        throw e;
+      }
+      if (values.like !== undefined && values.like === "") throw new OrchError(usage);
+      const listed = values.like !== undefined ? rankByName(listProjects(deps), values.like) : listProjects(deps);
       const ago = (iso: string | null) => (iso ? `${formatAge(deps.now().getTime() - Date.parse(iso))} ago` : "never");
       const builtIn = (r: { path: string }) => path.resolve(r.path) === path.resolve(deps.root);
-      deps.out(values.json ? JSON.stringify(rows.map((r) => ({ ...r, builtIn: builtIn(r) })), null, 2) : rows.map((r) => `${r.name}  ${ago(r.lastUsed)}  ${r.description}`).join("\n"));
+      deps.out(
+        values.json
+          ? JSON.stringify(
+              listed.map((r) => ({ ...r, builtIn: builtIn(r) })),
+              null,
+              2,
+            )
+          : listed.map((r) => `${r.name}  ${ago(r.lastUsed)}  ${r.description}`).join("\n"),
+      );
       return 0;
     }
     if (sub === "remove") {
