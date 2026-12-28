@@ -3,7 +3,7 @@ description: Review a GitLab merge request or GitHub pull request of a registere
 argument-hint: "<MR/PR URL | project id> [--checks] [--dry-run] [--agent claude|cursor]"
 model: inherit
 effort: high
-allowed-tools: Bash(bun orch.ts mr show:*), Bash(mktemp -d *), Bash(cursor-agent --print *), Bash(claude --print *), Read, Write, Agent, AskUserQuestion
+allowed-tools: Bash(bun orch.ts mr show:*), Bash(bun orch.ts project list:*), Bash(mktemp -d *), Bash(cursor-agent --print *), Bash(claude --print *), Read, Write, Agent, AskUserQuestion
 ---
 
 Review the MR/PR in `$ARGUMENTS`: its URL, or a registered project and an id (`shop-api 42`, `shop-api !42`, `shop-ui #7`), plus `--checks` to also run the repo's own checks (lint, typecheck, tests) on the MR head, `--dry-run` to post nothing and show every comment here instead, and `--agent claude` or `--agent cursor` to choose who reviews. Without `--checks` no checks run: CI catches what they would. Without `--agent`, the agent is the one running this command: `cursor` when you are Cursor, `claude` when you are Claude. Invoking this command is the approval to post. Pass an id to `bun orch.ts` as a bare number, `!` or `#` stripped (`shop-ui 7`): unquoted, the shell reads `#7` as a comment.
@@ -24,6 +24,7 @@ Take the flags out of `$ARGUMENTS` before resolving. `--agent` is followed by `c
 
 - Several projects have the MR's origin → the error names them. Ask which with AskUserQuestion, one option per name (more than 4: 3 per page plus "More…"), never picking for the user, and run it again with `<project> <number>`, the number from the URL.
 - No registered project matches the URL → show the error (it names the host and path), suggest `/register`, stop.
+- `$ARGUMENTS` is `<project> <id>` and `mr show` fails with `unknown project` → run `bun orch.ts project list --like <project> --json` and ask which project with AskUserQuestion (names, description: the project's description, 3 per page plus "More…", "Cancel" when a page has one option). Use the JSON order as given. Still pick even when only one is close. Then re-run `mr show` with the picked name and the same id.
 - Any other error → show it as is and stop. A login error ends with the command the user has to run.
 - `state` isn't `open` → say so and stop.
 

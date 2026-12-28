@@ -213,4 +213,11 @@ describe("skills", () => {
     );
     expect(settings.permissions.deny.length).toBe(4);
   });
+
+  test("project commands rank a miss with project list --like", () => {
+    for (const name of ["open", "bash", "code", "unregister", "clean-wt", "mr-review", "mr-fix"]) {
+      const text = fs.readFileSync(path.join(ORCH_ROOT, ".claude/commands", `${name}.md`), "utf8");
+      expect(text).toContain("project list --like");
+    }
+  });
 });

@@ -3,7 +3,7 @@ description: Fix the open review threads on a GitLab merge request or GitHub pul
 argument-hint: "<MR/PR URL | project id> [agent]"
 model: inherit
 effort: high
-allowed-tools: Bash(bun orch.ts mr:*), Bash(bun orch.ts open:*), Bash(bun orch.ts skills:*), Bash(herdr workspace list:*), Bash(herdr tab list:*), Bash(herdr agent:*), Bash(herdr pane read:*), Bash(herdr pane send-keys:*), Bash(herdr pane close:*), Bash(git -C * worktree remove *), Bash(pwd), Read, Grep, Glob, AskUserQuestion
+allowed-tools: Bash(bun orch.ts mr:*), Bash(bun orch.ts open:*), Bash(bun orch.ts skills:*), Bash(bun orch.ts project list:*), Bash(herdr workspace list:*), Bash(herdr tab list:*), Bash(herdr agent:*), Bash(herdr pane read:*), Bash(herdr pane send-keys:*), Bash(herdr pane close:*), Bash(git -C * worktree remove *), Bash(pwd), Read, Grep, Glob, AskUserQuestion
 ---
 
 Fix the MR/PR in `$ARGUMENTS`: its URL, or a registered project and an id (`shop-api 42`, `shop-api !42`, `shop-ui #7`), then optionally an agent name (default: the default agent). Pass an id to `bun orch.ts` as a bare number, `!` or `#` stripped (`shop-ui 7`): unquoted, the shell reads `#7` as a comment.
@@ -23,7 +23,9 @@ Every choice below is an AskUserQuestion picker (2–4 options, unique labels); 
 `bun orch.ts mr show <ref> --json`. Keep `project`, `projectPath`, `url`, `kind`, `number`, `state`, `fork`, `sourceBranch`, `targetBranch`, `defaultBranch`.
 
 - Several projects have the MR's origin → the error names them. Ask which, one option per name (more than 4: 3 per page plus "More…"), never picking for the user, and re-run with `<project> <number>`.
-- No registered project matches the URL → show the error (it names the host and path), suggest `/register`, stop. Any other error → show it as is and stop.
+- No registered project matches the URL → show the error (it names the host and path), suggest `/register`, stop.
+- `$ARGUMENTS` is `<project> <id>` and `mr show` fails with `unknown project` → run `bun orch.ts project list --like <project> --json` and ask which project with AskUserQuestion (names, description: the project's description, 3 per page plus "More…", "Cancel" when a page has one option). Use the JSON order as given. Still pick even when only one is close. Then re-run `mr show` with the picked name and the same id.
+- Any other error → show it as is and stop.
 - `state` isn't `open`, or `fork` is true → say so in plain words and stop.
 - Protected branches: `targetBranch`, `defaultBranch`, `main`, `master`, `dev`, plus any branch the repo's rules say never to commit or push to directly (read `CLAUDE.md`, `AGENTS.md`, `.claude/rules/`, `.cursor/rules/`, `.cursorrules` under `projectPath`; read only). `sourceBranch` among them (or matching a protected pattern such as `release/*`) → say so and stop.
 

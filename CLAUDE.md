@@ -27,7 +27,7 @@ bun orch.ts clean-wt <project | path | .> [--idle D] [--json]   # list the repo'
 bun orch.ts clean-wt <project | path | .> --remove <pick...>   # remove the picks the user approved (git worktree remove --force; branches stay)
 bun orch.ts setup [--json]            # prerequisites (gh / glab optional), installed agents, registry state (what /orch-setup reads)
 bun orch.ts agent add <claude|cursor|omp|agy> | agent default <name> | agent remove <name>
-bun orch.ts project list [--json]     # registered projects, most recently used first
+bun orch.ts project list [--like NAME] [--json]     # registered projects, most recently used first; --like ranks close names first
 bun orch.ts project add <path> --description D [--name N] [--context a,b]
 bun orch.ts project add-self          # register the orchestrator repo itself (run by /orch-setup); no-op if already registered
 bun orch.ts project remove <name>     # refused while an unfinished job includes it, and for the orchestrator itself
@@ -46,7 +46,7 @@ bun orch.ts mr resolve <ref> --thread ID              # resolve a review thread;
 bun orch.ts mr worktree <ref> [--protect a,b]         # a worktree on the MR's source branch to fix in (never your own checkout); prints its path; refuses local commits origin doesn't have
 ```
 
-Slash commands: `/orch-setup`, `/intro`, `/open`, `/bash`, `/code`, `/status`, `/cleanup`, `/clean-wt`, `/job`, `/mr-review`, `/mr-fix`, `/register`, `/unregister`, `/agent`. They call the CLI as `bun orch.ts …` from the orchestrator root, never by absolute path, so any clone works.
+Slash commands: `/orch-setup`, `/intro`, `/open`, `/bash`, `/code`, `/status`, `/cleanup`, `/clean-wt`, `/job`, `/mr-review`, `/mr-fix`, `/register`, `/unregister`, `/agent`. They call the CLI as `bun orch.ts …` from the orchestrator root, never by absolute path, so any clone works. A slash command whose project name is not exact asks with close names first.
 
 ## Architecture
 

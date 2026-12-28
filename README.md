@@ -55,7 +55,7 @@ Then, for example:
 | `/agent add\|default\|remove <name>` | Adds Claude, Cursor, OMP or agy, switches the default agent, or removes one. |
 | `/job <request>` | Starts a cross-project job. Also `/job list`, `/job show <id>`, `/job resume <id>`. |
 
-Whenever a command needs you to choose (a project, a folder, a session, which agents to close, approving a design), it shows the options as a picker rather than asking you to type. Leave out the project and the command asks for it.
+Whenever a command needs you to choose (a project, a folder, a session, which agents to close, approving a design), it shows the options as a picker rather than asking you to type. Leave out the project and the command asks for it. If you type a name that is not exact, the picker leads with close names, including typos, and you still pick.
 
 ## CLI
 
@@ -70,7 +70,7 @@ bun orch.ts cleanup [workspace...] [--idle 1h] [--json] | cleanup --close <pick.
 bun orch.ts clean-wt <project | path | .> [--idle D] [--json] | clean-wt <project | path | .> --remove <pick...>
 bun orch.ts setup [--json]
 bun orch.ts agent add <claude|cursor|omp|agy> | agent default <name> | agent remove <name>
-bun orch.ts project list [--json]
+bun orch.ts project list [--like NAME] [--json]
 bun orch.ts project add <path> --description D [--name N] [--context a,b,c]
 bun orch.ts project remove <name>
 bun orch.ts project context <name> [--json]

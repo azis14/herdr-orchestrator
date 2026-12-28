@@ -6,6 +6,8 @@ allowed-tools: Bash(bun orch.ts clean-wt:*), Bash(bun orch.ts project list:*), A
 
 If no target was given (no argument, or only `--idle D`), ask which project with AskUserQuestion, from `bun orch.ts project list --json`: project names (description: the project's description), 3 per page plus "More…". A page with only one project also gets "Cancel", since a question needs at least 2 options. The chosen project is the target; keep any `--idle D` that was given.
 
+If a target was given and it is not an exact registered project and not a directory (`.` is a directory), ask the same way from `bun orch.ts project list --like <typed> --json`, using the JSON order as given (close names first). Still pick even when only one is close. Then continue with the picked name and any `--idle D`.
+
 The target is the project name, path or `.`; the rest of the arguments (`--idle D`) only apply to the listing. Run `bun orch.ts clean-wt <target> [--idle D] --json` for the picker data, then `bun orch.ts clean-wt <target> [--idle D]` and show the user its table, the total, the skipped block and the job warnings. This only lists; nothing is removed yet. If there are no candidates, say so and stop.
 
 Ask which to remove with AskUserQuestion, never as a typed answer:
