@@ -220,4 +220,17 @@ describe("skills", () => {
       expect(text).toContain("project list --like");
     }
   });
+
+  test("project commands never continue on a unique close name", () => {
+    for (const name of ["open", "bash", "code", "unregister", "clean-wt", "mr-review", "mr-fix"]) {
+      const text = fs.readFileSync(path.join(ORCH_ROOT, ".claude/commands", `${name}.md`), "utf8");
+      expect(text).toContain("Always ask, even when only one name is close; never continue until the user has picked.");
+      expect(text).not.toContain("still pick even when only one is close");
+      expect(text).not.toContain("Still pick even when only one is close");
+      expect(text).not.toContain("Still pick even when only one close name remains");
+    }
+    const fix = fs.readFileSync(path.join(ORCH_ROOT, ".claude/commands/mr-fix.md"), "utf8");
+    expect(fix).toContain("with or without an agent");
+    expect(fix).toContain("keep the agent on the re-run");
+  });
 });

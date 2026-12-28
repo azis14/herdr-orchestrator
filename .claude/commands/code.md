@@ -8,4 +8,4 @@ If no target was given, ask which project with AskUserQuestion, from `bun orch.t
 
 Otherwise run `bun orch.ts code $ARGUMENTS` and report its output line.
 
-A registered project name wins over a same-named directory. `.` is a directory. If the target is neither a project nor a directory, ask which project with AskUserQuestion from `bun orch.ts project list --like <typed> --json`: same paging and descriptions as above, using the JSON order as given (close names first). Still pick even when only one is close. If the `code` launcher itself fails, report its error.
+A registered project name wins over a same-named directory. `.` is a directory. If the target is neither a project nor a directory, ask which project with AskUserQuestion from `bun orch.ts project list --like <typed> --json`: same paging and descriptions as above, using the JSON order as given (close names first). Always ask, even when only one name is close; never continue until the user has picked. Then run `bun orch.ts code <picked>`. If the `code` launcher itself fails, report its error.

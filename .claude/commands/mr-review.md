@@ -24,7 +24,7 @@ Take the flags out of `$ARGUMENTS` before resolving. `--agent` is followed by `c
 
 - Several projects have the MR's origin → the error names them. Ask which with AskUserQuestion, one option per name (more than 4: 3 per page plus "More…"), never picking for the user, and run it again with `<project> <number>`, the number from the URL.
 - No registered project matches the URL → show the error (it names the host and path), suggest `/register`, stop.
-- `$ARGUMENTS` is `<project> <id>` and `mr show` fails with `unknown project` → run `bun orch.ts project list --like <project> --json` and ask which project with AskUserQuestion (names, description: the project's description, 3 per page plus "More…", "Cancel" when a page has one option). Use the JSON order as given. Still pick even when only one is close. Then re-run `mr show` with the picked name and the same id.
+- `$ARGUMENTS` is `<project> <id>` and `mr show` fails with `unknown project` → run `bun orch.ts project list --like <project> --json` and ask which project with AskUserQuestion (names, description: the project's description, 3 per page plus "More…", "Cancel" when a page has one option). Use the JSON order as given. Always ask, even when only one name is close; never continue until the user has picked. Then re-run `mr show` with the picked name and the same id.
 - Any other error → show it as is and stop. A login error ends with the command the user has to run.
 - `state` isn't `open` → say so and stop.
 
