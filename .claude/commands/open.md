@@ -13,7 +13,7 @@ Every choice below is asked with AskUserQuestion, never as a question the user t
 
 ## 1. Project
 
-If no project was given, or it isn't registered, run `bun orch.ts project list --json` and ask which project. Options are project names (description: the project's description), 3 per page plus "More…". Match "Other" text against project names: one match → use it; several → ask again with those; none → say so and ask again.
+If no project was given, run `bun orch.ts project list --json` and ask which project. If a name was given and it isn't registered, run `bun orch.ts project list --like <typed> --json` instead and ask from that order: close names come first. Always ask, even when only one name is close; never continue until the user has picked. Options are project names (description: the project's description), 3 per page plus "More…". Match "Other" text against project names: one match → use it; several → ask again with those; none → say so and ask again.
 
 ## 2. Folder
 
