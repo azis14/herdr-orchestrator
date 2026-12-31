@@ -33,14 +33,15 @@ Report the output line. If it fails because the project, agent, folder or sessio
 
 The agents ask whether to trust a folder they haven't seen, which is common in worktrees.
 
-- **Cursor** (it opened): before anything else, run `herdr pane read <pane> --source visible --lines 40`. Herdr shows this prompt as `idle`, so never send text first.
+- **Cursor** or **Grok** (it opened): before anything else, run `herdr pane read <pane> --source visible --lines 40`. Herdr shows this prompt as `idle`, so never send text first.
 - **Claude** or **agy** (`open` failed with `agent_not_ready`): the error ends with `left open: … pane <P> (agent <NAME>)`. Run `herdr pane read <P> --source visible --lines 40`.
 
-If the screen shows Cursor's "Workspace Trust Required", Claude's "Is this a project you created or one you trust?" or agy's "Do you trust the contents of this project?", ask "<agent> in <project> wants to know if it can trust <folder> (pane <P>)." with "Trust this folder" / "Quit". Send only what they picked:
+If the screen shows Cursor's "Workspace Trust Required", Claude's "Is this a project you created or one you trust?", agy's "Do you trust the contents of this project?", or Grok's "Do you trust the contents of this directory?", ask "<agent> in <project> wants to know if it can trust <folder> (pane <P>)." with "Trust this folder" / "Quit". Send only what they picked:
 
 - Cursor: `herdr pane send-keys <P> a` to trust, `q` to quit.
 - Claude: send the number shown on screen next to the trust option (or the exit option) with `herdr pane send-keys <P> <n>`. If the prompt is still on screen after a moment, send `enter`.
 - agy: its options are an unnumbered menu with "Yes, I trust this folder" pre-selected, so never send a digit. To trust, check the screen shows `> Yes, I trust this folder`, then `herdr pane send-keys <P> enter`. To quit, `herdr pane send-keys <P> down`, read the screen again and check `> No, exit` is highlighted, then `enter`.
+- Grok: `herdr pane send-keys <P> y` to trust (`Yes, proceed`), `n` to quit (`No, quit`).
 
 For Claude and agy, after trusting, run `herdr agent get <NAME>` every couple of seconds for up to 10 seconds. Once it exists, report it as opened (agent, project, pane, and the folder or session if any). If it never appears, report the pane as left open.
 

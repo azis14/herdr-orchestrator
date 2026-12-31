@@ -69,6 +69,7 @@ export function testRegistry(names: string[] = ["shop-api", "shop-ui"]): Registr
       { name: "cursor", kind: "cursor", openArgs: [], jobArgs: ["--force"], worktreeArgs: ["--trust"], resumeArgs: ["--resume", "{session}"] },
       { name: "omp", kind: "omp", openArgs: [], jobArgs: ["--approval-mode", "yolo"], resumeArgs: ["--resume", "{session}"] },
       { name: "agy", kind: "agy", openArgs: [], jobArgs: ["--mode", "auto"], resumeArgs: ["--conversation", "{session}"] },
+      { name: "grok", kind: "grok", openArgs: [], jobArgs: ["--always-approve"], resumeArgs: ["--resume", "{session}"] },
     ],
     projects: names.map((name) => ({
       name,
@@ -107,6 +108,7 @@ export function testDeps(handlers: Record<string, FakeHandler> = {}, overrides: 
     claudeProjects: fs.mkdtempSync(path.join(os.tmpdir(), "orch-claude-")),
     cursorChats: fs.mkdtempSync(path.join(os.tmpdir(), "orch-cursor-")),
     agyStore: fs.mkdtempSync(path.join(os.tmpdir(), "orch-agy-")),
+    grokHome: fs.mkdtempSync(path.join(os.tmpdir(), "orch-grok-")),
     children: async () => [],
     size: async () => 0,
     forge: fakeForge({}),

@@ -20,12 +20,14 @@ describe("detect", () => {
       ["cursor", "cursor-agent", false, false],
       ["omp", "omp", false, false],
       ["agy", "agy", false, false],
+      ["grok", "grok", false, false],
     ]);
     expect(d.agents[1].install).toBe(AGENT_PRESETS[1].install);
     expect(d.registry).toEqual({ exists: false, defaultAgent: null, projects: [] });
     const text = formatDetection(d);
     expect(text).toContain("herdr: not found");
     expect(text).toContain(AGENT_PRESETS[1].install);
+    expect(text).toContain("curl -fsSL https://x.ai/cli/install.sh | bash");
   });
 
   test("an agent with no install hint prints just not found", () => {
@@ -61,6 +63,7 @@ describe("detect", () => {
     expect(d.agents.map((a) => [a.registered, a.isDefault])).toEqual([
       [true, false],
       [true, true],
+      [true, false],
       [true, false],
       [true, false],
     ]);
