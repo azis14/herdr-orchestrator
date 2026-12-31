@@ -86,6 +86,15 @@ describe("skills", () => {
     expect(parsed.repoSkills[0].name).toBe("x");
   });
 
+  test("grok-cli requires a pane read before the first prompt", () => {
+    const skill = fs.readFileSync(path.join(ORCH_ROOT, ".agents/skills/grok-cli/SKILL.md"), "utf8");
+    const job = fs.readFileSync(path.join(ORCH_ROOT, ".agents/skills/orchestrate-job/SKILL.md"), "utf8");
+    expect(skill).toContain("never send text first");
+    expect(skill).toContain("before the first prompt");
+    expect(job).toContain("Grok");
+    expect(job).toMatch(/trust prompt/i);
+  });
+
   test("orchestrator ships the review skills but no skill named like a command", () => {
     const names = scanSkills(ORCH_ROOT).map((s) => s.name);
     expect(names).toEqual(expect.arrayContaining(["reviewing-mrs", "mr-comments", "mr-fix"]));

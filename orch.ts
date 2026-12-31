@@ -44,6 +44,8 @@ export interface Deps {
   cursorChats: string;
   /** agy's (Antigravity CLI) state dir (`~/.gemini/antigravity-cli`); only `conversation_summaries.db` is read, from a copy. */
   agyStore: string;
+  /** Grok's home (`~/.grok`): agent-host `meta.json` and the legacy `sessions/` store. Read-only; never `session.sqlite`. */
+  grokHome: string;
   children: ChildrenRunner;
   /** Bytes deleting a folder would free. */
   size: SizeRunner;
@@ -684,6 +686,7 @@ if (import.meta.main) {
       claudeProjects: path.join(os.homedir(), ".claude", "projects"),
       cursorChats: path.join(os.homedir(), ".cursor", "chats"),
       agyStore: path.join(os.homedir(), ".gemini", "antigravity-cli"),
+      grokHome: path.join(os.homedir(), ".grok"),
       children: procChildren,
       size: uniqueBytes,
       forge: forgeRunner,

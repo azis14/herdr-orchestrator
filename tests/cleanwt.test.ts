@@ -162,6 +162,29 @@ describe("findStale", () => {
     expect(l.recent).toBe(1);
   });
 
+  test("a Grok session in the worktree counts as recent", async () => {
+    const { repo, add } = fixture();
+    const wt = add("a");
+    const { d } = depsFor(repo);
+    const id = "11111111-1111-4111-8111-111111111111";
+    const dir = path.join(d.grokHome, "agent-host", "sessions", id);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, "meta.json"),
+      JSON.stringify({
+        sessionId: id,
+        title: "Work",
+        createdAtMs: d.now().getTime(),
+        updatedAtMs: d.now().getTime(),
+        isArchived: false,
+        workspacePaths: [wt],
+      }),
+    );
+    const l = await findStale(d, repoOf(repo), { idleMs: WEEK });
+    expect(l.candidates).toEqual([]);
+    expect(l.recent).toBe(1);
+  });
+
   test("a worktree touched today counts as recent, not listed", async () => {
     const { repo, add } = fixture();
     add("a");

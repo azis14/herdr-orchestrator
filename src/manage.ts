@@ -51,6 +51,17 @@ export const AGENT_PRESETS: AgentPreset[] = [
     bin: "agy",
     install: "",
   },
+  {
+    def: {
+      name: "grok",
+      kind: "grok",
+      openArgs: [],
+      jobArgs: ["--always-approve"],
+      resumeArgs: ["--resume", "{session}"],
+    },
+    bin: "grok",
+    install: "curl -fsSL https://x.ai/cli/install.sh | bash",
+  },
 ];
 
 interface AgentsFile {

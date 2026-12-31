@@ -15,6 +15,8 @@ import {
   cursorDirName,
   cursorFolderStats,
   cursorSessions,
+  grokFolderStats,
+  grokSessions,
   listFolderEntries,
   listProjects,
   listSessions,
@@ -381,6 +383,152 @@ describe("cursorFolderStats", () => {
   });
 });
 
+const GROK_A = "11111111-1111-4111-8111-111111111111";
+const GROK_B = "22222222-2222-4222-8222-222222222222";
+const GROK_C = "33333333-3333-4333-8333-333333333333";
+
+function makeHostSession(
+  root: string,
+  o: {
+    id: string;
+    title: string;
+    folder: string;
+    createdAtMs: number;
+    updatedAtMs?: number;
+    archived?: boolean;
+    lastActiveAt?: string;
+  },
+) {
+  const dir = path.join(root, "agent-host", "sessions", o.id);
+  fs.mkdirSync(dir, { recursive: true });
+  const meta: Record<string, unknown> = {
+    sessionId: o.id,
+    title: o.title,
+    createdAtMs: o.createdAtMs,
+    isArchived: o.archived === true,
+    workspacePaths: [o.folder],
+  };
+  if (o.updatedAtMs !== undefined) meta.updatedAtMs = o.updatedAtMs;
+  fs.writeFileSync(path.join(dir, "meta.json"), JSON.stringify(meta));
+  if (o.lastActiveAt) fs.writeFileSync(path.join(dir, "grok-last-active-at"), o.lastActiveAt);
+}
+
+function makeLegacySession(root: string, o: { id: string; folder: string; title: string; updatedAt: string }) {
+  const dir = path.join(root, "sessions", encodeURIComponent(o.folder), o.id);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, "summary.json"),
+    JSON.stringify({
+      info: { id: o.id, cwd: o.folder },
+      generated_title: o.title,
+      updated_at: o.updatedAt,
+      num_messages: 1,
+      chat_format_version: 1,
+    }),
+  );
+}
+
+function storeListing(root: string): string[] {
+  const out: string[] = [];
+  const walk = (d: string) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      out.push(path.relative(root, p));
+      if (e.isDirectory()) walk(p);
+    }
+  };
+  if (fs.existsSync(root)) walk(root);
+  return out.sort();
+}
+
+describe("grokSessions", () => {
+  const F = "/r/shop";
+
+  test("lists agent-host sessions for the folder, newest first", () => {
+    const root = tmp("grok");
+    makeHostSession(root, { id: GROK_A, title: "Older", folder: F, createdAtMs: 1_000, updatedAtMs: 2_000 });
+    makeHostSession(root, { id: GROK_B, title: "Newer", folder: F, createdAtMs: 1_000, updatedAtMs: 3_000 });
+    expect(grokSessions(root, F)).toEqual([
+      { id: GROK_B, title: "Newer", lastAt: new Date(3_000).toISOString() },
+      { id: GROK_A, title: "Older", lastAt: new Date(2_000).toISOString() },
+    ]);
+  });
+
+  test("lists a legacy session for the folder", () => {
+    const root = tmp("grok");
+    makeLegacySession(root, { id: GROK_A, folder: F, title: "Legacy", updatedAt: "2026-12-01T09:00:00.000Z" });
+    expect(grokSessions(root, F)).toEqual([{ id: GROK_A, title: "Legacy", lastAt: "2026-12-01T09:00:00.000Z" }]);
+  });
+
+  test("matches a folder whose path has a space", () => {
+    const root = tmp("grok");
+    const spaced = "/r/my shop";
+    makeHostSession(root, { id: GROK_A, title: "Host", folder: spaced, createdAtMs: Date.parse("2026-12-01T10:00:00.000Z") });
+    makeLegacySession(root, { id: GROK_B, folder: spaced, title: "Legacy", updatedAt: "2026-12-01T08:00:00.000Z" });
+    expect(grokSessions(root, spaced).map((s) => s.id)).toEqual([GROK_A, GROK_B]);
+  });
+
+  test("archived sessions are omitted", () => {
+    const root = tmp("grok");
+    makeHostSession(root, { id: GROK_A, title: "Live", folder: F, createdAtMs: 2_000 });
+    makeHostSession(root, { id: GROK_B, title: "Gone", folder: F, createdAtMs: 3_000, archived: true });
+    expect(grokSessions(root, F).map((s) => s.id)).toEqual([GROK_A]);
+  });
+
+  test("a session in another folder is omitted", () => {
+    const root = tmp("grok");
+    makeHostSession(root, { id: GROK_A, title: "Here", folder: F, createdAtMs: 2_000 });
+    makeHostSession(root, { id: GROK_B, title: "There", folder: "/r/other", createdAtMs: 3_000 });
+    makeLegacySession(root, { id: GROK_C, folder: "/r/other", title: "Legacy there", updatedAt: "2026-12-01T09:00:00.000Z" });
+    expect(grokSessions(root, F).map((s) => s.id)).toEqual([GROK_A]);
+  });
+
+  test("duplicate id prefers agent-host", () => {
+    const root = tmp("grok");
+    makeHostSession(root, { id: GROK_A, title: "Host title", folder: F, createdAtMs: 2_000 });
+    makeLegacySession(root, { id: GROK_A, folder: F, title: "Legacy title", updatedAt: "2026-12-01T09:00:00.000Z" });
+    expect(grokSessions(root, F)).toEqual([{ id: GROK_A, title: "Host title", lastAt: new Date(2_000).toISOString() }]);
+  });
+
+  test("an archived host session is not resurrected from the legacy store", () => {
+    const root = tmp("grok");
+    makeHostSession(root, { id: GROK_A, title: "Gone", folder: F, createdAtMs: 2_000, archived: true });
+    makeLegacySession(root, { id: GROK_A, folder: F, title: "Legacy resurrect", updatedAt: "2026-12-01T09:00:00.000Z" });
+    expect(grokSessions(root, F)).toEqual([]);
+  });
+
+  test("a corrupt meta file is skipped", () => {
+    const root = tmp("grok");
+    makeHostSession(root, { id: GROK_A, title: "Good", folder: F, createdAtMs: 2_000 });
+    const bad = path.join(root, "agent-host", "sessions", GROK_B);
+    fs.mkdirSync(bad, { recursive: true });
+    fs.writeFileSync(path.join(bad, "meta.json"), "{");
+    expect(grokSessions(root, F).map((s) => s.id)).toEqual([GROK_A]);
+  });
+
+  test("missing store", () => {
+    expect(grokSessions(path.join(tmp("grok"), "missing"), F)).toEqual([]);
+  });
+
+  test("reading does not create files in the store", () => {
+    const root = tmp("grok");
+    makeHostSession(root, { id: GROK_A, title: "Host", folder: F, createdAtMs: 2_000 });
+    makeLegacySession(root, { id: GROK_B, folder: F, title: "Legacy", updatedAt: "2026-12-01T09:00:00.000Z" });
+    const before = storeListing(root);
+    grokSessions(root, F);
+    grokFolderStats(root, F);
+    expect(storeListing(root)).toEqual(before);
+  });
+
+  test("grokFolderStats count and lastUsed", () => {
+    const root = tmp("grok");
+    makeHostSession(root, { id: GROK_A, title: "Older", folder: F, createdAtMs: 1_000, updatedAtMs: 2_000 });
+    makeHostSession(root, { id: GROK_B, title: "Newer", folder: F, createdAtMs: 1_000, updatedAtMs: 3_000 });
+    expect(grokFolderStats(root, F)).toEqual({ count: 2, lastUsed: new Date(3_000) });
+    expect(grokFolderStats(root, "/r/none")).toEqual({ count: 0, lastUsed: null });
+  });
+});
+
 describe("listSessions", () => {
   test("marks sessions a live Herdr agent is running", async () => {
     const { deps } = testDeps({
@@ -403,6 +551,16 @@ describe("listSessions", () => {
     const err = await listSessions(deps, p, { name: "aider", kind: "aider", openArgs: [], jobArgs: [] }, p.path).catch((e) => e);
     expect(err).toBeInstanceOf(OrchError);
     expect(err.message).toContain("can't list sessions for agent kind aider");
+  });
+
+  test("listSessions with agent kind grok returns those sessions", async () => {
+    const { deps } = testDeps();
+    const p = deps.reg.projects[0];
+    const grok = deps.reg.agents.find((a) => a.kind === "grok")!;
+    makeHostSession(deps.grokHome, { id: GROK_A, title: "Older", folder: p.path, createdAtMs: 1_000, updatedAtMs: 2_000 });
+    makeHostSession(deps.grokHome, { id: GROK_B, title: "Newer", folder: p.path, createdAtMs: 1_000, updatedAtMs: 3_000 });
+    const s = await listSessions(deps, p, grok, p.path);
+    expect(s.map((x) => x.id)).toEqual([GROK_B, GROK_A]);
   });
 });
 

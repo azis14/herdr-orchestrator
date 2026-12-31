@@ -297,9 +297,170 @@ export function agyFolderStats(agyStore: string, folder: string): FolderStats {
   return { count: sessions.length, lastUsed: sessions.length ? new Date(sessions[0].lastAt) : null };
 }
 
+// --- grok -----------------------------------------------------------------------------------------
+
+const GROK_UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+const GROK_MAX_CHAT_FORMAT_VERSION = 1;
+
+function grokReadJson(file: string): unknown {
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function grokDirNames(dir: string): string[] {
+  try {
+    return fs
+      .readdirSync(dir, { withFileTypes: true })
+      .filter((d) => d.isDirectory())
+      .map((d) => d.name);
+  } catch {
+    return [];
+  }
+}
+
+function grokIso(ms: number): string | null {
+  const d = new Date(ms);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+function grokTimeMs(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return Math.abs(value) < 1_000_000_000_000 ? value * 1000 : value;
+  }
+  if (typeof value !== "string" || !value) return null;
+  const t = Date.parse(value);
+  return Number.isNaN(t) ? null : t;
+}
+
+function grokHostLastAt(meta: Record<string, unknown>, sessionDir: string): string | null {
+  if (typeof meta.updatedAtMs === "number") return grokIso(meta.updatedAtMs);
+  if (typeof meta.createdAtMs === "number") return grokIso(meta.createdAtMs);
+  try {
+    const raw = fs.readFileSync(path.join(sessionDir, "grok-last-active-at"), "utf8").trim();
+    const t = Date.parse(raw);
+    return Number.isNaN(t) ? null : new Date(t).toISOString();
+  } catch {
+    return null;
+  }
+}
+
+function grokHostSessions(grokHome: string, folder: string): { sessions: Session[]; ids: Set<string> } {
+  const want = path.resolve(folder);
+  const root = path.join(grokHome, "agent-host", "sessions");
+  const sessions: Session[] = [];
+  const ids = new Set<string>();
+  for (const name of grokDirNames(root)) {
+    const sessionDir = path.join(root, name);
+    const raw = grokReadJson(path.join(sessionDir, "meta.json"));
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    const meta = raw as Record<string, unknown>;
+    const id = meta.sessionId;
+    if (typeof id !== "string" || !GROK_UUID.test(id)) continue;
+    // Any host id, including archived or skipped rows, blocks the same id from the legacy store.
+    ids.add(id);
+    if (meta.isArchived === true) continue;
+    if (meta.parentSessionId || meta.parent_session_id) continue;
+    const kind = meta.sessionKind ?? meta.session_kind;
+    if (typeof kind === "string" && kind.includes("subagent")) continue;
+    const paths = meta.workspacePaths;
+    if (!Array.isArray(paths) || !paths.some((p) => typeof p === "string" && path.resolve(p) === want)) continue;
+    const lastAt = grokHostLastAt(meta, sessionDir);
+    if (!lastAt) continue;
+    const title = typeof meta.title === "string" ? meta.title : "";
+    sessions.push({ id, title: shorten(title || "(untitled)"), lastAt });
+  }
+  return { sessions, ids };
+}
+
+function grokLegacyTitle(summary: Record<string, unknown>): string | null {
+  for (const field of ["generated_title", "session_summary"] as const) {
+    const value = summary[field];
+    if (typeof value === "string" && value.trim()) return value;
+  }
+  return null;
+}
+
+function grokLegacyDiscoverable(summary: Record<string, unknown>): boolean {
+  const info = summary.info;
+  const id = info && typeof info === "object" && !Array.isArray(info) ? (info as { id?: unknown }).id : undefined;
+  if (typeof id !== "string" || !GROK_UUID.test(id)) return false;
+  const kind = typeof summary.session_kind === "string" ? summary.session_kind : "";
+  const hidden = summary.hidden === undefined ? kind.startsWith("subagent") : Boolean(summary.hidden);
+  if (hidden || kind === "headless" || kind.includes("subagent")) return false;
+  if (summary.parent_session_id || summary.forked_at != null) return false;
+  if (summary.num_messages === 0 && kind !== "fork" && grokLegacyTitle(summary) === null) return false;
+  const version = summary.chat_format_version;
+  if (version === undefined) return true;
+  if (typeof version !== "number" || !Number.isInteger(version) || version > GROK_MAX_CHAT_FORMAT_VERSION) return false;
+  return true;
+}
+
+function grokLegacyLastAt(summary: Record<string, unknown>, sessionDir: string): string | null {
+  for (const field of ["last_active_at", "updated_at"] as const) {
+    const ms = grokTimeMs(summary[field]);
+    if (ms !== null) return grokIso(ms);
+  }
+  try {
+    return grokIso(fs.statSync(path.join(sessionDir, "updates.jsonl")).mtimeMs);
+  } catch {
+    return null;
+  }
+}
+
+function grokLegacySessions(grokHome: string, folder: string): Session[] {
+  const want = path.resolve(folder);
+  const bucketWant = encodeURIComponent(folder);
+  const root = path.join(grokHome, "sessions");
+  const sessions: Session[] = [];
+  for (const bucket of grokDirNames(root)) {
+    const bucketDir = path.join(root, bucket);
+    for (const name of grokDirNames(bucketDir)) {
+      if (!GROK_UUID.test(name)) continue;
+      const sessionDir = path.join(bucketDir, name);
+      const raw = grokReadJson(path.join(sessionDir, "summary.json"));
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+      const summary = raw as Record<string, unknown>;
+      if (!grokLegacyDiscoverable(summary)) continue;
+      const info = summary.info as { id?: unknown; cwd?: unknown };
+      const id = typeof info.id === "string" ? info.id : name;
+      const cwd = typeof info.cwd === "string" ? info.cwd : "";
+      const cwdMatch = cwd !== "" && path.resolve(cwd) === want;
+      if (!cwdMatch && bucket !== bucketWant) continue;
+      const lastAt = grokLegacyLastAt(summary, sessionDir);
+      if (!lastAt) continue;
+      sessions.push({ id, title: shorten(grokLegacyTitle(summary) || "(untitled)"), lastAt });
+    }
+  }
+  return sessions;
+}
+
+/**
+ * Grok sessions started in `folder`, newest first. Reads agent-host `meta.json` and the legacy
+ * `sessions/` store under `grokHome`. A missing or unreadable store is no sessions. Never writes.
+ * The same id in both stores keeps the agent-host row.
+ */
+export function grokSessions(grokHome: string, folder: string): Session[] {
+  try {
+    const host = grokHostSessions(grokHome, folder);
+    const legacy = grokLegacySessions(grokHome, folder).filter((s) => !host.ids.has(s.id));
+    return [...host.sessions, ...legacy].sort((a, b) => b.lastAt.localeCompare(a.lastAt));
+  } catch {
+    return [];
+  }
+}
+
+/** Session count and newest `lastAt` for `folder`. */
+export function grokFolderStats(grokHome: string, folder: string): FolderStats {
+  const sessions = grokSessions(grokHome, folder);
+  return { count: sessions.length, lastUsed: sessions[0] ? new Date(sessions[0].lastAt) : null };
+}
+
 // --- Listings -------------------------------------------------------------------------------------
 
-export type SessionDeps = Pick<Deps, "herdr" | "git" | "root" | "claudeProjects" | "cursorChats" | "agyStore" | "reg">;
+export type SessionDeps = Pick<Deps, "herdr" | "git" | "root" | "claudeProjects" | "cursorChats" | "agyStore" | "grokHome" | "reg">;
 
 /**
  * A folder with how much the agent has been used there, and the job that owns it, if any. For worktrees `sessions`
@@ -315,6 +476,7 @@ const READERS: Record<string, { sessions: typeof claudeSessions; stats: typeof c
   claude: { sessions: claudeSessions, stats: claudeFolderStats, root: (d) => d.claudeProjects },
   cursor: { sessions: cursorSessions, stats: cursorFolderStats, root: (d) => d.cursorChats },
   agy: { sessions: agySessions, stats: agyFolderStats, root: (d) => d.agyStore },
+  grok: { sessions: grokSessions, stats: grokFolderStats, root: (d) => d.grokHome },
 };
 
 function reader(a: AgentDef) {

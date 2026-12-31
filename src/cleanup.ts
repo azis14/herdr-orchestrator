@@ -5,10 +5,10 @@ import { lastActivity, type Activity } from "./activity";
 import { OrchError } from "./errors";
 import { HerdrError, type AgentInfo, type TabInfo } from "./herdr";
 import { appendLog, listJobs, loadJob, patchAgent, type JobAgent } from "./jobs";
-import { agySessions } from "./sessions";
+import { agySessions, grokSessions } from "./sessions";
 import { buildStatus, type StatusRow } from "./status";
 
-export type CleanupDeps = Pick<Deps, "herdr" | "reg" | "root" | "claudeProjects" | "agyStore" | "children" | "now">;
+export type CleanupDeps = Pick<Deps, "herdr" | "reg" | "root" | "claudeProjects" | "agyStore" | "grokHome" | "children" | "now">;
 export type Closes = "pane" | "tab" | "tab+workspace";
 
 export interface Candidate {
@@ -84,9 +84,9 @@ export async function checkAgent(
   }
 
   const herdrSession = a.agent_session?.value;
-  const activity = herdrSession ? lastActivity(d.claudeProjects, herdrSession) : null;
-  const guessed = herdrSession ? undefined : agyFallbackSession(d, a);
+  const guessed = herdrSession ? undefined : (agyFallbackSession(d, a) ?? grokFallbackSession(d, a));
   const sessionId = herdrSession ?? guessed;
+  const activity = grokActivity(d, a, sessionId) ?? (herdrSession && a.agent !== "grok" ? lastActivity(d.claudeProjects, herdrSession) : null);
   const idleMs = activity ? d.now().getTime() - activity.at.getTime() : null;
   if (minIdleMs > 0 && idleMs !== null && idleMs < minIdleMs) {
     return { ok: false, reason: `active ${formatAge(idleMs)} ago` };
@@ -122,6 +122,32 @@ function agyFallbackSession(d: CleanupDeps, a: AgentInfo): string | undefined {
   const realCwd = real(cwd);
   if (d.reg.projects.some((p) => real(p.path) === realCwd)) return undefined;
   return agySessions(d.agyStore, cwd)[0]?.id;
+}
+
+/**
+ * Same rule as agy: Herdr may not report a Grok session, so take the newest Grok session in the agent's folder.
+ * Never in a project's base folder: the user's own Grok chats live there.
+ */
+function grokFallbackSession(d: CleanupDeps, a: AgentInfo): string | undefined {
+  if (a.agent !== "grok" || !a.cwd) return undefined;
+  const cwd = path.resolve(a.cwd);
+  const real = (p: string) => {
+    try {
+      return fs.realpathSync(p);
+    } catch {
+      return path.resolve(p);
+    }
+  };
+  const realCwd = real(cwd);
+  if (d.reg.projects.some((p) => real(p.path) === realCwd)) return undefined;
+  return grokSessions(d.grokHome, cwd)[0]?.id;
+}
+
+/** When the agent is grok and a session id is known, idle time comes from that session's `lastAt`. */
+function grokActivity(d: CleanupDeps, a: AgentInfo, sessionId: string | undefined): Activity | null {
+  if (a.agent !== "grok" || !sessionId || !a.cwd) return null;
+  const s = grokSessions(d.grokHome, a.cwd).find((x) => x.id === sessionId);
+  return s ? { at: new Date(s.lastAt) } : null;
 }
 
 async function paneLastLine(d: CleanupDeps, paneId: string): Promise<string | undefined> {

@@ -41,7 +41,7 @@ From here on, `<ref>` is `<project> <number>` and `<label>` is `fix <kind> <numb
 
 ## 4. Open the agent
 
-`bun orch.ts open <project> [agent] --folder <path> --topic "<label>"`. The output is `opened <name> (<agent>) in <project>: workspace W tab T pane P …`; keep the agent name, its kind (Claude, Cursor, OMP or agy) and the pane.
+`bun orch.ts open <project> [agent] --folder <path> --topic "<label>"`. The output is `opened <name> (<agent>) in <project>: workspace W tab T pane P …`; keep the agent name, its kind (Claude, Cursor, OMP, agy or grok) and the pane.
 
 Then handle the trust prompt exactly as `/open` step 4 does (`.claude/commands/open.md`): read the pane before sending anything; a trust dialog goes to the user as "Trust this folder" / "Quit"; send only their pick. If they quit, ask about closing the tab as `/open` does, then stop. If `open` failed with `agent_not_ready` and the pane shows no trust dialog, report the pane as left open and stop.
 
@@ -73,7 +73,7 @@ Leave out the "Orchestrator CLI" line only for case 1, the repo's own `/mr-fix` 
 
 ## 6. Watch
 
-Drive the agent as its skill describes (`claude-code`, `cursor-cli`, `omp-cli` or `agy-cli`: reading, blocked states, which keys answer a prompt). Loop:
+Drive the agent as its skill describes (`claude-code`, `cursor-cli`, `omp-cli`, `agy-cli` or `grok-cli`: reading, blocked states, which keys answer a prompt). Loop:
 
 1. `herdr agent wait <name> --timeout 900000`, run with the Bash tool's `run_in_background: true`, so this agent is free meanwhile (a background call isn't bound by the Bash `timeout`). You're re-invoked when it exits: it settles on idle, done or blocked, or times out after 15 minutes. Don't poll its output file; end your turn and wait for the re-invocation. Never start a second wait on this agent while one is still running. As the skills say, a timeout doesn't mean anything was lost: read the screen before doing anything.
 2. `herdr agent get <name>` and `herdr agent read <name> --source visible --lines 60` (`--source recent-unwrapped --lines 200` for a long reply).

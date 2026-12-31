@@ -727,3 +727,96 @@ describe("agy session fallback", () => {
     expect((await findDormant(deps, opts)).candidates[0].sessionId).toBeUndefined();
   });
 });
+
+describe("grok session fallback", () => {
+  const GROK_OLD = "11111111-1111-4111-8111-111111111111";
+  const GROK_NEW = "22222222-2222-4222-8222-222222222222";
+  const wt = () => fs.mkdtempSync(path.join(os.tmpdir(), "orch-grok-wt-"));
+  const grokAgent = (cwd: string, o: Record<string, unknown> = {}) =>
+    agent({ name: "api-x", agent: "grok", cwd, state_change_seq: 4, ...o });
+
+  function writeHost(root: string, id: string, folder: string, updatedAtMs: number) {
+    const dir = path.join(root, "agent-host", "sessions", id);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, "meta.json"),
+      JSON.stringify({
+        sessionId: id,
+        title: id,
+        createdAtMs: updatedAtMs,
+        updatedAtMs,
+        isArchived: false,
+        workspacePaths: [folder],
+      }),
+    );
+  }
+
+  test("Herdr's session wins", async () => {
+    const dir = wt();
+    const { deps } = setup({
+      agents: [grokAgent(dir, { agent_session: { agent: "grok", kind: "id", source: "herdr:grok", value: GROK_OLD } })],
+      procs: { "w3:p1": [{ pid: 1, name: "grok" }] },
+    });
+    writeHost(deps.grokHome, GROK_NEW, dir, NOW.getTime() - 2 * HOUR);
+    expect((await findDormant(deps, opts)).candidates[0].sessionId).toBe(GROK_OLD);
+  });
+
+  test("a grok agent in a worktree with no Herdr session gets its newest session, recorded at close", async () => {
+    const dir = wt();
+    const { deps } = setup({ agents: [grokAgent(dir)], procs: { "w3:p1": [{ pid: 1, name: "grok" }] } });
+    writeHost(deps.grokHome, GROK_OLD, dir, NOW.getTime() - 3 * HOUR);
+    writeHost(deps.grokHome, GROK_NEW, dir, NOW.getTime() - 2 * HOUR);
+    const job = newJob(deps.root, deps.reg, { slug: "x", title: "T", request: "R", projects: ["shop-api"], now: NOW });
+    upsertAgent(deps.root, job.id, {
+      project: "shop-api", agent: "grok", agentName: "api-x", workspaceId: "w3", tabId: "w3:t1",
+      paneId: "w3:p1", mode: "herdr-worktree", status: "started",
+    });
+    const r = await findDormant(deps, opts);
+    expect(r.candidates[0]).toMatchObject({ agentName: "api-x", kind: "grok", sessionId: GROK_NEW });
+    const closed = await closeAgents(deps, [r.candidates[0].pick]);
+    expect(closed.refused).toEqual([]);
+    expect(loadJob(deps.root, job.id).agents[0]).toMatchObject({ status: "stopped", sessionId: GROK_NEW, lastCwd: dir });
+  });
+
+  test("base folder gets no fallback", async () => {
+    const { deps } = setup({ agents: [] });
+    const base = deps.reg.projects[0].path;
+    deps.herdr = setup({ agents: [grokAgent(base + "/")], procs: { "w3:p1": [{ pid: 1, name: "grok" }] } }).deps.herdr;
+    writeHost(deps.grokHome, GROK_NEW, base, NOW.getTime() - 2 * HOUR);
+    const r = await findDormant(deps, opts);
+    expect(r.candidates).toHaveLength(1);
+    expect(r.candidates[0].sessionId).toBeUndefined();
+  });
+
+  test("a grok agent idle longer than `--idle` is listed; one active recently is not", async () => {
+    const oldDir = wt();
+    const newDir = wt();
+    const { deps } = setup({
+      agents: [
+        grokAgent(oldDir, {
+          name: "old",
+          pane_id: "w3:p1",
+          agent_session: { agent: "grok", kind: "id", source: "herdr:grok", value: GROK_OLD },
+        }),
+        grokAgent(newDir, {
+          name: "recent",
+          pane_id: "w3:p2",
+          tab_id: "w3:t2",
+          agent_session: { agent: "grok", kind: "id", source: "herdr:grok", value: GROK_NEW },
+        }),
+      ],
+      tabs: {
+        w3: [
+          { tab_id: "w3:t1", workspace_id: "w3", label: "t", pane_count: 1 },
+          { tab_id: "w3:t2", workspace_id: "w3", label: "t2", pane_count: 1 },
+        ],
+      },
+      procs: { "w3:p1": [{ pid: 1, name: "grok" }], "w3:p2": [{ pid: 2, name: "grok" }] },
+    });
+    writeHost(deps.grokHome, GROK_OLD, oldDir, NOW.getTime() - 2 * HOUR);
+    writeHost(deps.grokHome, GROK_NEW, newDir, NOW.getTime());
+    const r = await findDormant(deps, opts);
+    expect(r.candidates.map((c) => c.agentName)).toEqual(["old"]);
+    expect(r.skipped.some((s) => s.agentName === "recent" && /active/.test(s.reason))).toBe(true);
+  });
+});
